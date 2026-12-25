@@ -29,7 +29,9 @@ nav button{border:0}nav .on{color:var(--go);font-weight:700}
 .in{color:var(--in)}.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center}
 .cal button{padding:4px 0;min-height:54px;font-size:.9rem;border-radius:8px}.cal small{display:block;font-size:.65rem;overflow:hidden}
 .cal .spent{border-color:var(--bad)}.cal .got{border-color:var(--in)}.cal .on{background:var(--line);font-weight:700}
-nav button{padding:12px 2px;font-size:.85rem}
+nav button{padding:12px 0;font-size:.75rem}
+.cal .spent{background:color-mix(in srgb,var(--bad) 28%,var(--card))}.cal .got{background:color-mix(in srgb,var(--in) 25%,var(--card))}.cal .on{outline:3px solid var(--ink)}
+.graph{display:flex;gap:6px;align-items:flex-end}.graph button{flex:1;min-width:0;padding:4px 0;border:0;background:none}.graph small,.graph i{display:block}.graph i{background:var(--go);border-radius:4px 4px 0 0}.graph i.over{background:var(--bad)}
 </style></head><body>
 <main id="app">Loading your records…</main>
 <nav id="nav"></nav>
@@ -68,15 +70,25 @@ function draw(){
   if(kind!=="move"&&!editing)h+=`<label><input id="rep" type="checkbox" style="width:auto" ${rep?"checked":""}> Repeat every month from the date below</label>`;
   h+=`<label for="date">Date</label><input id="date" type="date" value="${today()}"><button class="pri" id="save">${editing?"Update entry":"Save entry"}</button>`;
  }
+ const sum=(l,k)=>l.filter(e=>e.kind===k).reduce((s,e)=>s+e.c,0),planned=Object.values(cfg.budget).reduce((s,v)=>s+v,0);
+ const pick=`<input id="month" type="month" aria-label="Choose month" value="${month}">`;
  if(tab==="Calendar"){
-  const [y,m]=month.split("-").map(Number),sum=(l,k)=>l.filter(e=>e.kind===k).reduce((s,e)=>s+e.c,0),short=c=>Math.round(c/100);
-  h+=`<h2>${name}</h2><p class="m"><span class="over">Red is money out</span>, <span class="in">green is money in</span> (whole dollars).</p><div class="cal">`+["Su","Mo","Tu","We","Th","Fr","Sa"].map(x=>`<small>${x}</small>`).join("")+"<span></span>".repeat(new Date(y,m-1,1).getDay());
-  for(let i=1;i<=new Date(y,m,0).getDate();i++){const k=month+"-"+String(i).padStart(2,"0"),l=mine.filter(e=>e.date===k),o=sum(l,"spend"),n=sum(l,"in");
-   h+=`<button data-day="${k}" class="${o?"spent":n?"got":""} ${k===day?"on":""}">${i}${o?`<small class="over">−${short(o)}</small>`:""}${n?`<small class="in">+${short(n)}</small>`:""}</button>`}
+  const [y,m]=month.split("-").map(Number),days=new Date(y,m,0).getDate(),limit=Math.max(0,planned-(cfg.budget.Bills||0))/days;
+  h=pick+`<p class="m">${limit?`Daily limit ${fmt(Math.round(limit))}, bills not counted. <span class="in">Green is within it</span>, <span class="over">red is over</span>.`:"Set a budget in the Budget tab to see green and red days."}</p><div class="cal">`+["Su","Mo","Tu","We","Th","Fr","Sa"].map(x=>`<small>${x}</small>`).join("")+"<span></span>".repeat(new Date(y,m-1,1).getDay());
+  const first=list().map(e=>e.date).sort()[0]||today();
+  for(let i=1;i<=days;i++){const k=month+"-"+String(i).padStart(2,"0"),o=sum(mine.filter(e=>e.date===k&&e.cat!=="Bills"||e.date===k&&e.kind!=="spend"),"spend"),all=sum(mine.filter(e=>e.date===k),"spend");
+   const c=limit&&k<=today()&&k>=first?(o>limit?"spent":"got"):"";
+   h+=`<button data-day="${k}" class="${c} ${k===day?"on":""}">${i}${all?`<small>${Math.round(all/100)}</small>`:""}</button>`}
   h+=`</div>`;
-  if(day.startsWith(month)){const l=mine.filter(e=>e.date===day);h+=`<h2>${day}</h2>`+(l.length?l.map(e=>`<div class="row"><span>${esc(e.kind==="spend"?e.cat+", "+e.sub:e.kind==="in"?"Money in":"Transfer to "+e.to)} <small>${esc(e.note)}</small></span><b class="${e.kind==="spend"?"over":e.kind==="in"?"in":""}">${fmt(e.c)}</b></div>`).join(""):`<p class="m">Nothing on this day.</p>`)}
-  const months=[...new Set([month,...list().map(e=>e.date.slice(0,7))])].sort().reverse();
-  h+=`<h2>Monthly overview</h2>`+months.map(k=>{const l=list().filter(e=>e.date.startsWith(k)),o=sum(l,"spend"),n=sum(l,"in");return `<div class="row"><button data-go="${k}">${k}</button><div style="text-align:right"><span class="over">Out ${fmt(o)}</span><br><span class="in">In ${fmt(n)}</span><br><b class="${n<o?"over":"in"}">Net ${fmt(n-o)}</b></div></div>`}).join("");
+  if(day.startsWith(month)){const l=mine.filter(e=>e.date===day);h+=`<h2>${day}</h2>`+(l.length?l.map(e=>`<div class="row"><span>${esc(e.kind==="spend"?e.cat+", "+e.sub:e.kind==="in"?"Money in":"Transfer to "+e.to)} <small>${esc(e.note)}</small></span><b>${fmt(e.c)}</b></div>`).join(""):`<p class="m">Nothing on this day.</p>`)}
+ }
+ if(tab==="Tracking"){
+  const [y,m]=month.split("-").map(Number);
+  const six=[5,4,3,2,1,0].map(i=>{const k=new Date(Date.UTC(y,m-1-i,1)).toISOString().slice(0,7),l=list().filter(e=>e.date.startsWith(k));return {k,o:sum(l,"spend"),n:sum(l,"in")}});
+  const max=Math.max(1,...six.map(x=>x.o));
+  h=pick+`<h2>Spending, last 6 months</h2><div class="graph">`+six.map(x=>`<button data-go="${x.k}"><small>${Math.round(x.o/100)}</small><i class="${planned&&x.o>planned?"over":""}" style="height:${x.o/max*120}px"></i><small>${new Date(x.k+"-02").toLocaleDateString("en-SG",{month:"short"})}</small></button>`).join("")+`</div>`+(planned?`<p class="m">Red bars are over your current budget of ${fmt(planned)}.</p>`:"");
+  h+=`<h2>Where it went in ${name}</h2>`+(total?Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([c,v])=>`<div class="row"><div style="flex:1">${c}<div class="bar"><i style="width:${v/total*100}%"></i></div></div><span>${fmt(v)}</span></div>`).join(""):`<p class="m">No spending recorded.</p>`);
+  h+=`<h2>Monthly overview</h2>`+six.slice().reverse().map(x=>`<div class="row"><span>${x.k}</span><div style="text-align:right">Out ${fmt(x.o)}, in ${fmt(x.n)}<br><b class="${x.n<x.o?"over":"in"}">Net ${fmt(x.n-x.o)}</b></div></div>`).join("");
  }
  if(tab==="Budget"){
   const set=Object.values(cfg.budget).reduce((s,v)=>s+v,0);
@@ -95,7 +107,7 @@ function draw(){
   h+=`<h2>Entries</h2>`+(mine.length?mine.map(e=>`<div class="row"><div>${esc(e.kind==="spend"?e.cat+", "+e.sub:e.kind==="in"?"Money in":"Transfer to "+e.to)}<br><small>${e.date} ${esc(e.acct)} ${esc(e.note)}</small></div><div style="text-align:right"><b>${fmt(e.c)}</b><br><button data-edit="${e.id}">Edit</button> <button data-del="${e.id}">Delete</button></div></div>`).join(""):`<p class="m">Nothing recorded this month. Add your first entry.</p>`);
  }
  $("app").innerHTML=h;
- $("nav").innerHTML=["Add","Calendar","Budget","History","Accounts"].map(t=>`<button data-tab="${t}" class="${t===tab?"on":""}">${t}</button>`).join("");
+ $("nav").innerHTML=["Add","Calendar","Tracking","Budget","History","Accounts"].map(t=>`<button data-tab="${t}" class="${t===tab?"on":""}">${t}</button>`).join("");
 }
 function say(t){msg=t;draw()}
 async function put(id,v){try{await store.set(id,v)}catch(e){say("That didn’t save. Your browser storage may be full or blocked.")}}
