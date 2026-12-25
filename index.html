@@ -25,13 +25,18 @@ button{cursor:pointer}.pri{background:var(--go);color:var(--on);border:0;font-we
 nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px))}
 nav button{border:0}nav .on{color:var(--go);font-weight:700}
 .month{display:flex;align-items:center;gap:8px}.month button{width:44px}.month b{flex:1;text-align:center}
+:root{--in:#137a3a}@media (prefers-color-scheme:dark){:root{--in:#6fdc8c}}
+.in{color:var(--in)}.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center}
+.cal button{padding:4px 0;min-height:54px;font-size:.9rem;border-radius:8px}.cal small{display:block;font-size:.65rem;overflow:hidden}
+.cal .spent{border-color:var(--bad)}.cal .got{border-color:var(--in)}.cal .on{background:var(--line);font-weight:700}
+nav button{padding:12px 2px;font-size:.85rem}
 </style></head><body>
 <main id="app">Loading your records…</main>
 <nav id="nav"></nav>
 <script>
 const CATS={Food:["Meal","Drinks","Snacks","Delivery","Groceries"],Transport:["MRT / bus","Grab / taxi","Petrol"],Shopping:["Clothes","Household","Gadgets","Beauty"],Bills:["Phone","Utilities","Rent","Subscriptions","Insurance"],Fun:["Movies","Games","Outings","Travel"],Health:["Doctor","Pharmacy","Gym"],Other:["Gifts","Family","Misc"]};
 const ACCTS=["POSB","OCBC","Trust","YouTrip","Cash"];
-let rules={},rep=false,cfg={open:{},budget:{}},items={},tab="Add",kind="spend",cat="Food",sub="Meal",acct="POSB",month=today().slice(0,7),store,ready=false,msg="",editing=null;
+let rules={},rep=false,cfg={open:{},budget:{}},items={},tab="Add",kind="spend",cat="Food",sub="Meal",acct="POSB",month=today().slice(0,7),store,ready=false,msg="",editing=null,day=today();
 function today(){const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
@@ -48,8 +53,8 @@ function draw(){
  const spent=mine.filter(e=>e.kind==="spend"),total=spent.reduce((s,e)=>s+e.c,0);
  const by={};spent.forEach(e=>by[e.cat]=(by[e.cat]||0)+e.c);
  const name=new Date(month+"-02").toLocaleDateString("en-SG",{month:"long",year:"numeric"});
- let h=`<div class="month"><button data-m="-1" aria-label="Previous month">‹</button><b>${name}</b><button data-m="1" aria-label="Next month">›</button></div>
- <small>Spent this month</small><h1>${fmt(total)}</h1><div class="m">Money left across accounts: <b>${fmt(ACCTS.reduce((s,a)=>s+bal(a),0))}</b></div>`;
+ let h=`<input id="month" type="month" aria-label="Choose month" value="${month}">
+ <small>Spent in ${name}</small><h1>${fmt(total)}</h1><div class="m">Money left across accounts: <b>${fmt(ACCTS.reduce((s,a)=>s+bal(a),0))}</b></div>`;
  const plan=Object.values(cfg.budget).reduce((s,v)=>s+v,0);
  if(plan>total&&month===today().slice(0,7)){const [y,m,day]=today().split("-").map(Number);h+=`<div class="m">You can spend about <b>${fmt(Math.floor((plan-total)/(new Date(y,m,0).getDate()-day+1)))}</b> a day for the rest of the month</div>`}
  if(msg)h+=`<p role="status"><b>${esc(msg)}</b></p>`;
@@ -62,6 +67,16 @@ function draw(){
   if(kind!=="move")h+=`<label for="note">Shop, restaurant or note (optional)</label><input id="note" maxlength="80">`;
   if(kind!=="move"&&!editing)h+=`<label><input id="rep" type="checkbox" style="width:auto" ${rep?"checked":""}> Repeat every month from the date below</label>`;
   h+=`<label for="date">Date</label><input id="date" type="date" value="${today()}"><button class="pri" id="save">${editing?"Update entry":"Save entry"}</button>`;
+ }
+ if(tab==="Calendar"){
+  const [y,m]=month.split("-").map(Number),sum=(l,k)=>l.filter(e=>e.kind===k).reduce((s,e)=>s+e.c,0),short=c=>Math.round(c/100);
+  h+=`<h2>${name}</h2><p class="m"><span class="over">Red is money out</span>, <span class="in">green is money in</span> (whole dollars).</p><div class="cal">`+["Su","Mo","Tu","We","Th","Fr","Sa"].map(x=>`<small>${x}</small>`).join("")+"<span></span>".repeat(new Date(y,m-1,1).getDay());
+  for(let i=1;i<=new Date(y,m,0).getDate();i++){const k=month+"-"+String(i).padStart(2,"0"),l=mine.filter(e=>e.date===k),o=sum(l,"spend"),n=sum(l,"in");
+   h+=`<button data-day="${k}" class="${o?"spent":n?"got":""} ${k===day?"on":""}">${i}${o?`<small class="over">−${short(o)}</small>`:""}${n?`<small class="in">+${short(n)}</small>`:""}</button>`}
+  h+=`</div>`;
+  if(day.startsWith(month)){const l=mine.filter(e=>e.date===day);h+=`<h2>${day}</h2>`+(l.length?l.map(e=>`<div class="row"><span>${esc(e.kind==="spend"?e.cat+", "+e.sub:e.kind==="in"?"Money in":"Transfer to "+e.to)} <small>${esc(e.note)}</small></span><b class="${e.kind==="spend"?"over":e.kind==="in"?"in":""}">${fmt(e.c)}</b></div>`).join(""):`<p class="m">Nothing on this day.</p>`)}
+  const months=[...new Set([month,...list().map(e=>e.date.slice(0,7))])].sort().reverse();
+  h+=`<h2>Monthly overview</h2>`+months.map(k=>{const l=list().filter(e=>e.date.startsWith(k)),o=sum(l,"spend"),n=sum(l,"in");return `<div class="row"><button data-go="${k}">${k}</button><div style="text-align:right"><span class="over">Out ${fmt(o)}</span><br><span class="in">In ${fmt(n)}</span><br><b class="${n<o?"over":"in"}">Net ${fmt(n-o)}</b></div></div>`}).join("");
  }
  if(tab==="Budget"){
   const set=Object.values(cfg.budget).reduce((s,v)=>s+v,0);
@@ -80,7 +95,7 @@ function draw(){
   h+=`<h2>Entries</h2>`+(mine.length?mine.map(e=>`<div class="row"><div>${esc(e.kind==="spend"?e.cat+", "+e.sub:e.kind==="in"?"Money in":"Transfer to "+e.to)}<br><small>${e.date} ${esc(e.acct)} ${esc(e.note)}</small></div><div style="text-align:right"><b>${fmt(e.c)}</b><br><button data-edit="${e.id}">Edit</button> <button data-del="${e.id}">Delete</button></div></div>`).join(""):`<p class="m">Nothing recorded this month. Add your first entry.</p>`);
  }
  $("app").innerHTML=h;
- $("nav").innerHTML=["Add","Budget","History","Accounts"].map(t=>`<button data-tab="${t}" class="${t===tab?"on":""}">${t}</button>`).join("");
+ $("nav").innerHTML=["Add","Calendar","Budget","History","Accounts"].map(t=>`<button data-tab="${t}" class="${t===tab?"on":""}">${t}</button>`).join("");
 }
 function say(t){msg=t;draw()}
 async function put(id,v){try{await store.set(id,v)}catch(e){say("That didn’t save. Your browser storage may be full or blocked.")}}
@@ -103,6 +118,8 @@ document.addEventListener("click",async ev=>{
   delete rules[d.stop];say("Stopped repeating");try{await store.del(d.stop)}catch(e){say("Couldn’t stop it. Try again.")}return}
  if(d.del){if(b.textContent==="Delete"){b.textContent="Tap again";return}
   delete items[d.del];say("Entry deleted");try{await store.del(d.del)}catch(e){say("Couldn’t delete. Try again.")}return}
+ if(d.day){day=d.day;draw();return}
+ if(d.go){month=d.go;draw();scrollTo(0,0);return}
  // keep what was typed while switching chips
  const keep=["amt","note","date",...(d.cat||d.sub?[]:["other"])].map(i=>[i,$(i)?.value]);
  if(d.tab){tab=d.tab;editing=null}else if(d.kind)kind=d.kind;else if(d.cat){cat=d.cat;sub=CATS[cat][0]}else if(d.sub)sub=d.sub;else if(d.acct)acct=d.acct;
@@ -112,6 +129,7 @@ document.addEventListener("click",async ev=>{
 document.addEventListener("change",ev=>{
  const t=ev.target,d=t.dataset,v=cents(t.value)||0;
  if(t.id==="restore"){t.files[0]?.text().then(x=>{const n=JSON.parse(x),o=JSON.parse(localStorage.getItem("spend")||"{}");localStorage.setItem("spend",JSON.stringify({...o,...n}));location.reload()}).catch(()=>say("That file couldn’t be restored."));return}
+ if(t.id==="month"){if(t.value){month=t.value;draw()}return}
  if(t.id==="rep"){rep=t.checked;return}
  if(d.b)cfg.budget[d.b]=v;else if(d.a)cfg.open[d.a]=v-net(d.a);else return;
  put("config",cfg);draw();
