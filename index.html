@@ -128,7 +128,7 @@ function draw(){
   h+=shifts().map(shiftRow).join("")+salary().map(r=>`<div class="row"><span>${esc(r.sub)}<br><small>Monthly pay, ${r.date}</small></span><b class="in">${fmt(r.g||r.c)}</b></div>`).join("");
   const rs=Object.entries(rules).filter(([,r])=>r.cat==="Salary");
   if(rs.length)h+=`<h2>Repeats monthly</h2>`+rs.map(([id,r])=>`<div class="row"><span>${esc(r.sub)}<br><small>Day ${r.day}, into ${esc(r.acct)}</small></span><button data-stop="${id}">Stop</button></div>`).join("");
-  h+=`<details ${!names.length||ej>=0?"open":""}><summary>My jobs</summary>`+jobs.map((j,i)=>`<div class="row"><span>${esc(j.name)}<br><small>${j.type==="month"?"$"+j.wd+" a month":"$"+j.wd+" weekday, $"+j.we+" weekend"+(j.type==="flat"?" per shift":" per hour")}${j.cpf===false?", no CPF":""}</small></span><div><button data-jobedit="${i}">Edit</button> <button data-jobdel="${i}">Remove</button></div></div>`).join("")+f("jn","Job name","text",ed.name||"")+`<label for="jt">How it pays</label><select id="jt">`+[["hour","Per hour"],["flat","Fixed per shift"],["month","Monthly (repeats)"]].map(([v,t])=>`<option value="${v}" ${v===ed.type?"selected":""}>${t}</option>`).join("")+`</select>`+f("wd","Weekday rate, or monthly amount ($)","number",ed.wd||"")+f("we","Weekend rate (blank if same)","number",ed.we||"")+f("brk","Unpaid break in minutes (0 if paid)","number",ed.brk||0)+f("after","Break applies from how many hours","number",ed.after||0)+`<label><input id="jcpf" type="checkbox" style="width:auto" ${ed.cpf===false?"":"checked"}> This job has CPF</label><button class="pri" id="addjob">Save job</button></details>`;
+  h+=`<details ${!names.length||ej>=0?"open":""}><summary>My jobs</summary>`+jobs.map((j,i)=>`<div class="row"><span>${esc(j.name)}<br><small>${j.type==="month"?"$"+j.wd+" a month":"$"+j.wd+" weekday, $"+j.we+" weekend"+(j.type==="flat"?" per shift":" per hour")}${j.cpf===false?", no CPF":""}</small></span><div><button data-jobedit="${i}">Edit</button> <button data-jobdel="${i}">Remove</button></div></div>`).join("")+f("jn","Job name","text",ed.name||"")+`<label for="jt">How it pays</label><select id="jt">`+[["hour","Per hour"],["flat","Fixed per shift"],["month","Monthly (repeats)"]].map(([v,t])=>`<option value="${v}" ${v===ed.type?"selected":""}>${t}</option>`).join("")+`</select>`+f("wd","Weekday rate ($)","number",ed.wd||"")+f("we","Weekend rate (blank if same)","number",ed.we||"")+f("brk","Unpaid break in minutes (0 if paid)","number",ed.brk||0)+f("after","Break applies from how many hours","number",ed.after||0)+`<label><input id="jcpf" type="checkbox" style="width:auto" ${ed.cpf===false?"":"checked"}> This job has CPF</label><button class="pri" id="addjob">Save job</button></details>`;
   if((cfg.presets||[]).length)h+=`<details><summary>Remove saved shifts</summary>`+cfg.presets.map((q,i)=>`<div class="row"><span>${esc(label(q))}</span><button data-predel="${i}">Remove</button></div>`).join("")+`</details>`;
   h+=`<details><summary>Sync calendar</summary><p class="m">Events containing a job name are counted for you.</p><label for="url">Google secret iCal address or iCloud public link</label><input id="url" type="password" value="${esc(cfg.url||"")}"><button class="pri" id="sync">Sync calendar</button><label for="ics">Or import an .ics file</label><input id="ics" type="file" accept=".ics"></details>`;
  }
@@ -161,7 +161,7 @@ function draw(){
   h+=`<h2>Entries</h2>`+(mine.length?mine.map(e=>`<div class="row"><div>${esc(e.kind==="spend"?e.cat+", "+e.sub:e.kind==="in"?"Money in":"Transfer to "+e.to)}<br><small>${e.date} ${esc(e.acct)} ${esc(e.note)}</small></div><div style="text-align:right"><b>${fmt(e.c)}</b><br><button data-edit="${e.id}">Edit</button> <button data-del="${e.id}">Delete</button></div></div>`).join(""):`<p class="m">Nothing recorded this month. Add your first entry.</p>`);
  }
  $("app").innerHTML=h;
- if(view==="Pay")fill();
+ if(view==="Pay"){fill();jobFields()}
 }
 function titleTimes(t){
  const m=t.match(/(\d{1,2})(?:[:.](\d\d))?\s*(am|pm)?\s*(?:-|–|to)\s*(\d{1,2})(?:[:.](\d\d))?\s*(am|pm)?/i);if(!m)return;
@@ -190,6 +190,11 @@ const label=q=>q.title+(q.start&&q.end?" "+clock(q.start)+"-"+clock(q.end):"");
 const job=n=>(cfg.jobs||[]).find(j=>j.name===n);
 const hours=(a,b)=>{const n=t=>+t.slice(0,2)+t.slice(3)/60;return a&&b?(n(b)-n(a)+24)%24:0};
 // Fill the rate from the weekday or weekend, and the break from the shift length.
+function jobFields(){
+ if(!$("jt"))return;const m=$("jt").value==="month";
+ ["we","brk","after"].forEach(i=>{$(i).hidden=m;document.querySelector(`label[for="${i}"]`).hidden=m});
+ document.querySelector('label[for="wd"]').textContent=m?"Amount per month before CPF ($)":"Weekday rate ($)";
+}
 function fill(){
  const j=job(sel);if(!$("amt2")||!j)return;
  const we=[0,6].includes(new Date($("sd").value+"T12:00").getDay()),r=j.type==="month"?j.wd:we?j.we:j.wd;
@@ -251,8 +256,8 @@ document.addEventListener("click",async ev=>{
   cfg.trips=cfg.trips.filter(t=>t.id!==d.tripdel);for(const id in items)if(items[id].trip===d.tripdel){items[id]={...items[id],trip:"",cat:"Other"};put(id,items[id])}
   trip="";say("Trip deleted");put("config",cfg);return}
  if(d.more){more=d.more;msg="";draw();return}
- if(b.id==="addjob"){const name=$("jn").value.trim(),type=$("jt").value,wd=+$("wd").value||0,we=+$("we").value||wd;if(!name){say("Enter the job name.");return}
-  const all=cfg.jobs||[],n={name,type,wd,we,brk:+$("brk").value||0,after:+$("after").value||0,cpf:$("jcpf").checked},same=o=>o.name.toLowerCase()===name.toLowerCase();
+ if(b.id==="addjob"){const name=$("jn").value.trim(),type=$("jt").value,wd=+$("wd").value||0,we=type==="month"?wd:+$("we").value||wd;if(!name){say("Enter the job name.");return}
+  const all=cfg.jobs||[],n={name,type,wd,we,brk:type==="month"?0:+$("brk").value||0,after:type==="month"?0:+$("after").value||0,cpf:$("jcpf").checked},same=o=>o.name.toLowerCase()===name.toLowerCase();
   cfg.jobs=ej>=0?all.map((o,i)=>i===ej?n:o):all.some(same)?all.map(o=>same(o)?n:o):[...all,n];ej=-1;sel=name;pre=null;say("Job saved");put("config",cfg);return}
  if(b.id==="addshift"){const title=$("st").value,date=$("sd").value,rate=+$("amt2").value,j=job(title)||{},cpf=j.cpf!==false;if(!date||!(rate>0)){say("Enter the date and pay.");return}
   month=date.slice(0,7);day=date;
@@ -287,6 +292,7 @@ document.addEventListener("change",ev=>{
  const t=ev.target,d=t.dataset,v=cents(t.value)||0;
 
  if(t.id==="month"){if(t.value){month=t.value;draw()}return}
+ if(t.id==="jt"){jobFields();return}
  if(t.id==="st"){sel=t.value;pre=null;day=$("sd").value||day;draw();return}
  if(["sd","s1","s2"].includes(t.id)){fill();return}
  if(t.id==="ics"){t.files[0]?.text().then(useICS).catch(()=>say("Couldn’t read that file."));return}
