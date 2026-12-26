@@ -1,9 +1,4 @@
 # My spending
 
-Static site, no build step.
-
-1. Upload these files to the root of a GitHub repository.
-2. In Vercel, import the repository, choose the Other framework preset and deploy.
-3. On your phone, open the site and use Add to Home Screen.
-
-Data is stored in the browser on each device.
+Static site, no build step. Upload these files to GitHub and deploy on Vercel.
+Records are stored in the browser on your device.
