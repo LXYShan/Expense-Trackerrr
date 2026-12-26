@@ -125,9 +125,9 @@ function draw(){
    if(type==="hour")h+=f("bk","Unpaid break (minutes)","number","");
    h+=type==="month"?`<label for="pa">Paid into</label><select id="pa">${ACCTS.map(a=>`<option>${a}</option>`).join("")}</select>`:`<label><input id="sk" type="checkbox" style="width:auto"> Save this shift for next time</label>`;
    h+=`<button class="pri" id="addshift">Save</button>`;}
-  h+=shifts().map(shiftRow).join("")+salary().map(r=>`<div class="row"><span>${esc(r.sub)}<br><small>Monthly pay, ${r.date}</small></span><b class="in">${fmt(r.g||r.c)}</b></div>`).join("");
+  h+=shifts().map(shiftRow).join("")+salary().map(r=>`<div class="row"><span>${esc(r.sub)}<br><small>Monthly pay, ${r.date}</small></span><div style="text-align:right"><b class="in">${fmt(r.g||r.c)}</b>${r.id?`<br><button data-del="${r.id}">Delete</button>`:""}</div></div>`).join("");
   const rs=Object.entries(rules).filter(([,r])=>r.cat==="Salary");
-  if(rs.length)h+=`<h2>Repeats monthly</h2>`+rs.map(([id,r])=>`<div class="row"><span>${esc(r.sub)}<br><small>Day ${r.day}, into ${esc(r.acct)}</small></span><button data-stop="${id}">Stop</button></div>`).join("");
+  if(rs.length)h+=`<h2>Repeats monthly</h2>`+rs.map(([id,r])=>`<div class="row"><span>${esc(r.sub)}<br><small>Day ${r.day}, into ${esc(r.acct)}</small></span><div><button data-stop="${id}">Stop</button> <button data-paydel="${id}">Delete</button></div></div>`).join("");
   h+=`<details ${!names.length||ej>=0?"open":""}><summary>My jobs</summary>`+jobs.map((j,i)=>`<div class="row"><span>${esc(j.name)}<br><small>${j.type==="month"?"$"+j.wd+" a month":"$"+j.wd+" weekday, $"+j.we+" weekend"+(j.type==="flat"?" per shift":" per hour")}${j.cpf===false?", no CPF":""}</small></span><div><button data-jobedit="${i}">Edit</button> <button data-jobdel="${i}">Remove</button></div></div>`).join("")+f("jn","Job name","text",ed.name||"")+`<label for="jt">How it pays</label><select id="jt">`+[["hour","Per hour"],["flat","Fixed per shift"],["month","Monthly (repeats)"]].map(([v,t])=>`<option value="${v}" ${v===ed.type?"selected":""}>${t}</option>`).join("")+`</select>`+f("wd","Weekday rate ($)","number",ed.wd||"")+f("we","Weekend rate (blank if same)","number",ed.we||"")+f("brk","Unpaid break in minutes (0 if paid)","number",ed.brk||0)+f("after","Break applies from how many hours","number",ed.after||0)+`<label><input id="jcpf" type="checkbox" style="width:auto" ${ed.cpf===false?"":"checked"}> This job has CPF</label><button class="pri" id="addjob">Save job</button></details>`;
   if((cfg.presets||[]).length)h+=`<details><summary>Remove saved shifts</summary>`+cfg.presets.map((q,i)=>`<div class="row"><span>${esc(label(q))}</span><button data-predel="${i}">Remove</button></div>`).join("")+`</details>`;
   h+=`<details><summary>Sync calendar</summary><p class="m">Events containing a job name are counted for you.</p><label for="url">Google secret iCal address or iCloud public link</label><input id="url" type="password" value="${esc(cfg.url||"")}"><button class="pri" id="sync">Sync calendar</button><label for="ics">Or import an .ics file</label><input id="ics" type="file" accept=".ics"></details>`;
@@ -261,7 +261,9 @@ document.addEventListener("click",async ev=>{
   cfg.jobs=ej>=0?all.map((o,i)=>i===ej?n:o):all.some(same)?all.map(o=>same(o)?n:o):[...all,n];ej=-1;sel=name;pre=null;say("Job saved");put("config",cfg);return}
  if(b.id==="addshift"){const title=$("st").value,date=$("sd").value,rate=+$("amt2").value,j=job(title)||{},cpf=j.cpf!==false;if(!date||!(rate>0)){say("Enter the date and pay.");return}
   month=date.slice(0,7);day=date;
-  if($("pa")){const id="r"+Date.now(),g=Math.round(rate*100),r={kind:"in",c:g-(cpf?cpfOn(g):0),g,cpf,acct:$("pa").value,cat:"Salary",sub:title,note:title,to:"",day:+date.slice(8),next:month};rules[id]=r;put(id,r);run();say("Monthly pay saved");return}
+  if($("pa")){const id="r"+Date.now(),g=Math.round(rate*100),r={kind:"in",c:g-(cpf?cpfOn(g):0),g,cpf,acct:$("pa").value,cat:"Salary",sub:title,note:title,to:"",day:+date.slice(8),next:month};
+   if(Object.values(rules).some(o=>o.cat==="Salary"&&o.sub===title&&o.g===g&&o.day===r.day&&o.acct===r.acct)){say("That monthly pay is already saved.");return}
+   rules[id]=r;put(id,r);run();say("Monthly pay saved");return}
   const mode=$("s1")?"hour":"flat",start=$("s1")?.value||"",end=$("s2")?.value||"",len=hours(start,end),brk=+$("bk")?.value||0;if(mode==="hour"&&!len){say("Enter the start and end time.");return}
   const x={title,date,cpf,mode,rate,start,end,len,brk},all=cfg.shifts||[],keep=$("sk").checked;
   if(keep){const q={title,mode,start,end,len,brk},ps=cfg.presets||[],same=o=>label(o)===label(q);cfg.presets=ps.some(same)?ps.map(o=>same(o)?q:o):[...ps,q]}
@@ -276,6 +278,8 @@ document.addEventListener("click",async ev=>{
   [["Food",.25],["Transport",.1],["Shopping",.1],["Bills",.2],["Fun",.07],["Health",.03],["Other",.05]].forEach(([k,p])=>cfg.budget[k]=Math.round(i*p/100)*100);
   draw();put("config",cfg);return}
  if(d.edit){const e=items[d.edit];if(e.trip){tab="Trips";trip=e.trip;tedit=d.edit;msg="";draw();scrollTo(0,0);return}editing=d.edit;tab="Add";kind=e.kind;cat=e.cat;sub=e.sub;acct=e.acct;msg="";draw();$("amt").value=e.c/100;if($("note"))$("note").value=e.note;$("date").value=e.date;if($("to"))$("to").value=e.to;scrollTo(0,0);return}
+ if(d.paydel){if(b.textContent==="Delete"){b.textContent="Tap again";return}
+  const gone=[d.paydel,...Object.keys(items).filter(k=>k.startsWith("e"+d.paydel))];delete rules[d.paydel];gone.forEach(k=>delete items[k]);say("Monthly pay deleted");try{for(const k of gone)await store.del(k)}catch(e){say("Couldn’t delete. Try again.")}return}
  if(d.stop){if(b.textContent==="Stop"){b.textContent="Tap again";return}
   delete rules[d.stop];say("Stopped repeating");try{await store.del(d.stop)}catch(e){say("Couldn’t stop it. Try again.")}return}
  if(d.del){if(b.textContent==="Delete"){b.textContent="Tap again";return}
