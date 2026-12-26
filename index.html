@@ -47,8 +47,11 @@ nav{border-radius:22px 22px 0 0;box-shadow:0 -4px 20px #2b26501a}nav button{flex
 nav .fab{flex:0 0 58px;height:58px;margin-top:-28px;border-radius:50%;background:var(--go);color:#fff}nav .fab.on{color:#fff}.fab span{font-size:1.8rem}
 main{padding-bottom:32px}.menu{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}.menu button{border:0;border-radius:18px;padding:12px 4px;font-size:.8rem}.menu span{display:block;font-size:1.6rem}
 .back{width:auto;border:0;color:var(--go);font-weight:700;padding:8px 14px}
+#toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:max-content;max-width:90%;background:var(--ink);color:var(--card);padding:12px 20px;border-radius:99px;font-weight:700;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s;z-index:20}
+#toast.show{opacity:1}
 </style></head><body>
 <main id="app">Loading your records…</main>
+<div id="toast" role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/ical.js@1.5.0/build/ical.min.js"></script>
 <script>
 const CATS={Food:["Meal","Drinks","Snacks","Delivery","Groceries"],Transport:["MRT / bus","Grab / taxi","Petrol"],Shopping:["Clothes","Household","Gadgets","Beauty"],Bills:["Phone","Utilities","Rent","Subscriptions","Insurance"],Fun:["Movies","Games","Outings","Travel"],Health:["Doctor","Pharmacy","Gym"],Other:["Gifts","Family","Misc"]};
@@ -232,7 +235,9 @@ async function sync(){
   if(!r.ok)throw 0;useICS(await r.text())}catch(e){say("Couldn’t sync the calendar. Check the link.")}
 }
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&ready)sync()});
-function say(t){msg=t;draw()}
+let toastTimer;
+function toast(t){const el=$("toast");el.textContent=t;el.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),2200)}
+function say(t){toast(t);draw()}
 async function put(id,v){try{await store.set(id,v)}catch(e){say("That didn’t save. Your browser storage may be full or blocked.")}}
 
 document.addEventListener("click",async ev=>{
@@ -301,9 +306,9 @@ document.addEventListener("change",ev=>{
  if(["sd","s1","s2"].includes(t.id)){fill();return}
  if(t.id==="ics"){t.files[0]?.text().then(useICS).catch(()=>say("Couldn’t read that file."));return}
  if(t.id==="rep"){rep=t.checked;return}
- if(d.plan){cfg.trips=cfg.trips.map(x=>x.id===trip?{...x,plan:{...x.plan,[d.plan]:v}}:x);put("config",cfg);draw();return}
+ if(d.plan){cfg.trips=cfg.trips.map(x=>x.id===trip?{...x,plan:{...x.plan,[d.plan]:v}}:x);put("config",cfg);toast("Saved");draw();return}
  if(d.b)cfg.budget[d.b]=v;else if(d.a)cfg.open[d.a]=v-net(d.a);else return;
- put("config",cfg);draw();
+ put("config",cfg);toast("Saved");draw();
 });
 
 function run(){
