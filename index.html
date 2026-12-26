@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>My spending</title>
-<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.png"><meta name="theme-color" content="#0b7a63">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.png"><meta name="theme-color" content="#6c5fc7">
 <meta name="claude:search" content="A phone-friendly spending tracker and budget app. Record expenses by category and account, see this month's total and money left, and set monthly category budgets.">
 <style>
 :root{--bg:#eef3f1;--card:#fff;--ink:#14302b;--mute:#5d736e;--line:#d3dfdb;--go:#0b7a63;--on:#fff;--bad:#b3361f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
@@ -32,13 +32,30 @@ nav button{border:0}nav .on{color:var(--go);font-weight:700}
 nav button{padding:12px 0;font-size:.75rem}
 .cal .spent{background:color-mix(in srgb,var(--bad) 28%,var(--card))}.cal .got{background:color-mix(in srgb,var(--in) 25%,var(--card))}.cal .on{outline:3px solid var(--ink)}
 .graph{display:flex;gap:6px;align-items:flex-end}.graph button{flex:1;min-width:0;padding:4px 0;border:0;background:none}.graph small,.graph i{display:block}.graph i{background:var(--go);border-radius:4px 4px 0 0}.graph i.over{background:var(--bad)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}.stats div,details{background:var(--card);border-radius:14px;padding:10px;font-size:.8rem}.stats b{display:block;font-size:1rem}
+details{margin-top:12px;font-size:1rem}summary{cursor:pointer;font-weight:700;padding:4px}
+nav button{font-size:.8rem;padding:6px 0}
+:root:root{--bg:#f3f1fb;--card:#fff;--ink:#2b2650;--mute:#77719b;--line:#e4e0f5;--go:#6c5fc7;--on:#fff;--bad:#c93d63;--in:#2f7d3b;color-scheme:light}
+main{padding-bottom:110px}h1{color:var(--go)}
+input,select,button{border-radius:14px}.chips button{border-radius:99px}.chips .on{background:var(--go);color:#fff;border-color:var(--go)}
+.row{background:var(--card);border:0;border-radius:16px;padding:12px 14px;margin-bottom:8px}
+.stats{grid-template-columns:1fr 1fr}.stats div{padding:14px;border-radius:18px}.stats div:nth-child(3){grid-column:1/-1;order:-1;background:linear-gradient(135deg,#6c5fc7,#8a7be0);color:#fff}.stats div:nth-child(3) b{font-size:2rem}
+.cal{background:var(--card);border-radius:20px;padding:10px}.cal button{border-color:transparent}
+.cal .spent{background:#fbdde5}.cal .got{background:#dcf1de}.cal .on{outline:2px solid var(--go)}
+.graph{background:var(--card);border-radius:20px;padding:10px}.graph em{display:flex;gap:3px;align-items:flex-end;justify-content:center}.graph i{width:10px;background:#8fc98f;border-radius:6px}.graph i.out{background:#e8849f}
+nav{border-radius:22px 22px 0 0;box-shadow:0 -4px 20px #2b26501a}nav button{flex:1;background:none;color:var(--mute)}nav span{display:block;font-size:1.2rem}
+nav .fab{flex:0 0 58px;height:58px;margin-top:-28px;border-radius:50%;background:var(--go);color:#fff}nav .fab.on{color:#fff}.fab span{font-size:1.8rem}
+main{padding-bottom:32px}.menu{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}.menu button{border:0;border-radius:18px;padding:12px 4px;font-size:.8rem}.menu span{display:block;font-size:1.6rem}
+.back{width:auto;border:0;color:var(--go);font-weight:700;padding:8px 14px}
 </style></head><body>
 <main id="app">Loading your records…</main>
-<nav id="nav"></nav>
+<script src="https://cdn.jsdelivr.net/npm/ical.js@1.5.0/build/ical.min.js"></script>
 <script>
 const CATS={Food:["Meal","Drinks","Snacks","Delivery","Groceries"],Transport:["MRT / bus","Grab / taxi","Petrol"],Shopping:["Clothes","Household","Gadgets","Beauty"],Bills:["Phone","Utilities","Rent","Subscriptions","Insurance"],Fun:["Movies","Games","Outings","Travel"],Health:["Doctor","Pharmacy","Gym"],Other:["Gifts","Family","Misc"]};
+const ICON={Food:"🍜",Transport:"🚌",Shopping:"🛍️",Bills:"🧾",Fun:"🎬",Health:"💊",Other:"✨",Trip:"✈️"};
+const TRIP=["Flights","Accommodation","Food","Transport","Activities","Shopping","Other"];
 const ACCTS=["POSB","OCBC","Trust","YouTrip","Cash"];
-let rules={},rep=false,cfg={open:{},budget:{}},items={},tab="Add",kind="spend",cat="Food",sub="Meal",acct="POSB",month=today().slice(0,7),store,ready=false,msg="",editing=null,day=today();
+let rules={},rep=false,cfg={open:{},budget:{}},items={},tab="Home",more="History",kind="spend",cat="Food",sub="Meal",acct="POSB",month=today().slice(0,7),store,ready=false,msg="",editing=null,trip="",tedit=null,day=today();
 function today(){const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
@@ -53,14 +70,17 @@ function draw(){
  if(!ready)return;
  const mine=list().filter(e=>e.date.startsWith(month)).sort((a,b)=>b.date.localeCompare(a.date)||b.at-a.at);
  const spent=mine.filter(e=>e.kind==="spend"),total=spent.reduce((s,e)=>s+e.c,0);
+ const daily=spent.filter(e=>!e.trip).reduce((s,e)=>s+e.c,0);
  const by={};spent.forEach(e=>by[e.cat]=(by[e.cat]||0)+e.c);
  const name=new Date(month+"-02").toLocaleDateString("en-SG",{month:"long",year:"numeric"});
  let h=`<input id="month" type="month" aria-label="Choose month" value="${month}">
  <small>Spent in ${name}</small><h1>${fmt(total)}</h1><div class="m">Money left across accounts: <b>${fmt(ACCTS.reduce((s,a)=>s+bal(a),0))}</b></div>`;
  const plan=Object.values(cfg.budget).reduce((s,v)=>s+v,0);
  if(plan>total&&month===today().slice(0,7)){const [y,m,day]=today().split("-").map(Number);h+=`<div class="m">You can spend about <b>${fmt(Math.floor((plan-total)/(new Date(y,m,0).getDate()-day+1)))}</b> a day for the rest of the month</div>`}
+ const view=tab==="More"?more:tab;
+ if(tab!=="Home")h=`<button class="back" data-tab="Home">‹ Home</button><h2>${{Add:editing?"Edit entry":"Add entry",Tracking:"Charts",History:"History",Budget:"Budget",Accounts:"Accounts",Pay:"Pay",Trips:"Trips"}[tab]}</h2>`+(tab==="History"||tab==="Budget"?`<input id="month" type="month" aria-label="Choose month" value="${month}">`:"");
  if(msg)h+=`<p role="status"><b>${esc(msg)}</b></p>`;
- if(tab==="Add"){
+ if(view==="Add"){
   h+=`<h2>New entry</h2><div class="chips">${[["spend","Spent"],["in","Money in"],["move","Transfer / top up"]].map(([k,t])=>`<button data-kind="${k}" class="${k===kind?"on":""}">${t}</button>`).join("")}</div>
   <label for="amt">Amount (S$)</label><input id="amt" type="number" inputmode="decimal" step="0.01" placeholder="0.00">`;
   if(kind==="spend")h+=`<label>Category</label>${chips(Object.keys(CATS),cat,"cat")}<label>Type</label>${chips(cat==="Other"?[...new Set([...CATS.Other,...list().filter(e=>e.cat==="Other").map(e=>e.sub)])]:CATS[cat],sub,"sub")}`+(cat==="Other"?`<label for="other">Or type what it is</label><input id="other" maxlength="30" placeholder="e.g. Pet food">`:"");
@@ -72,42 +92,100 @@ function draw(){
  }
  const sum=(l,k)=>l.filter(e=>e.kind===k).reduce((s,e)=>s+e.c,0),planned=Object.values(cfg.budget).reduce((s,v)=>s+v,0);
  const pick=`<input id="month" type="month" aria-label="Choose month" value="${month}">`;
- if(tab==="Calendar"){
+ if(view==="Home"){
   const [y,m]=month.split("-").map(Number),days=new Date(y,m,0).getDate(),limit=Math.max(0,planned-(cfg.budget.Bills||0))/days;
-  h=pick+`<p class="m">${limit?`Daily limit ${fmt(Math.round(limit))}, bills not counted. <span class="in">Green is within it</span>, <span class="over">red is over</span>.`:"Set a budget in the Budget tab to see green and red days."}</p><div class="cal">`+["Su","Mo","Tu","We","Th","Fr","Sa"].map(x=>`<small>${x}</small>`).join("")+"<span></span>".repeat(new Date(y,m-1,1).getDay());
+  const pay=shifts().reduce((s,x)=>s+x.pay,0);
+  h=pick+`<div class="stats"><div>Spent<b>${fmt(total)}</b></div><div>Pay<b class="in">${fmt(pay)}</b></div><div>Money left<b>${fmt(ACCTS.reduce((s,a)=>s+bal(a),0))}</b></div></div>`+(msg?`<p><b>${esc(msg)}</b></p>`:"")+`<div class="menu">`+[["Add","➕","Add expense"],["History","🧾","History"],["Tracking","📊","Charts"],["Budget","🎯","Budget"],["Accounts","👛","Accounts"],["Pay","💼","Pay"],["Trips","✈️","Trips"]].map(([t,i,n])=>`<button data-tab="${t}"><span>${i}</span>${n}</button>`).join("")+`</div><p class="m">${limit?`Daily limit ${fmt(Math.round(limit))}, bills not counted. <span class="in">Green is within it</span>, <span class="over">red is over</span>.`:"Set a budget in the Budget tab to see green and red days."}</p><div class="cal">`+["Su","Mo","Tu","We","Th","Fr","Sa"].map(x=>`<small>${x}</small>`).join("")+"<span></span>".repeat(new Date(y,m-1,1).getDay());
   const first=list().map(e=>e.date).sort()[0]||today();
-  for(let i=1;i<=days;i++){const k=month+"-"+String(i).padStart(2,"0"),o=sum(mine.filter(e=>e.date===k&&e.cat!=="Bills"||e.date===k&&e.kind!=="spend"),"spend"),all=sum(mine.filter(e=>e.date===k),"spend");
+  for(let i=1;i<=days;i++){const k=month+"-"+String(i).padStart(2,"0"),o=sum(mine.filter(e=>e.date===k&&e.cat!=="Bills"&&!e.trip),"spend"),all=sum(mine.filter(e=>e.date===k),"spend");
    const c=limit&&k<=today()&&k>=first?(o>limit?"spent":"got"):"";
-   h+=`<button data-day="${k}" class="${c} ${k===day?"on":""}">${i}${all?`<small>${Math.round(all/100)}</small>`:""}</button>`}
+   const work=shifts().some(x=>x.date===k);
+   h+=`<button data-day="${k}" class="${c} ${k===day?"on":""}">${i}${work?" 💼":""}${(cfg.trips||[]).some(t=>k>=t.from&&k<=t.to)?" ✈️":""}${all?`<small>${Math.round(all/100)}</small>`:""}</button>`}
   h+=`</div>`;
-  if(day.startsWith(month)){const l=mine.filter(e=>e.date===day);h+=`<h2>${day}</h2>`+(l.length?l.map(e=>`<div class="row"><span>${esc(e.kind==="spend"?e.cat+", "+e.sub:e.kind==="in"?"Money in":"Transfer to "+e.to)} <small>${esc(e.note)}</small></span><b>${fmt(e.c)}</b></div>`).join(""):`<p class="m">Nothing on this day.</p>`)}
+  if(day.startsWith(month)){h+=shifts().filter(x=>x.date===day).map(shiftRow).join("");const l=mine.filter(e=>e.date===day);h+=`<h2>${day}</h2>`+(l.length?l.map(e=>`<div class="row"><span>${esc(e.kind==="spend"?e.cat+", "+e.sub:e.kind==="in"?"Money in":"Transfer to "+e.to)} <small>${esc(e.note)}</small></span><b>${fmt(e.c)}</b></div>`).join(""):`<p class="m">Nothing on this day.</p>`)}
  }
- if(tab==="Tracking"){
+ if(view==="Tracking"){
   const [y,m]=month.split("-").map(Number);
   const six=[5,4,3,2,1,0].map(i=>{const k=new Date(Date.UTC(y,m-1-i,1)).toISOString().slice(0,7),l=list().filter(e=>e.date.startsWith(k));return {k,o:sum(l,"spend"),n:sum(l,"in")}});
-  const max=Math.max(1,...six.map(x=>x.o));
-  h=pick+`<h2>Spending, last 6 months</h2><div class="graph">`+six.map(x=>`<button data-go="${x.k}"><small>${Math.round(x.o/100)}</small><i class="${planned&&x.o>planned?"over":""}" style="height:${x.o/max*120}px"></i><small>${new Date(x.k+"-02").toLocaleDateString("en-SG",{month:"short"})}</small></button>`).join("")+`</div>`+(planned?`<p class="m">Red bars are over your current budget of ${fmt(planned)}.</p>`:"");
-  h+=`<h2>Where it went in ${name}</h2>`+(total?Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([c,v])=>`<div class="row"><div style="flex:1">${c}<div class="bar"><i style="width:${v/total*100}%"></i></div></div><span>${fmt(v)}</span></div>`).join(""):`<p class="m">No spending recorded.</p>`);
+  const max=Math.max(1,...six.map(x=>Math.max(x.o,x.n)));
+  h+=pick+`<h2>Expense vs income</h2><p class="m">Pink is spending, green is money in.</p><div class="graph">`+six.map(x=>`<button data-go="${x.k}"><small>${Math.round(x.o/100)}</small><em><i class="out" style="height:${x.o/max*120}px"></i><i style="height:${x.n/max*120}px"></i></em><small>${new Date(x.k+"-02").toLocaleDateString("en-SG",{month:"short"})}</small></button>`).join("")+`</div>`+"";
+  h+=`<h2>Where it went in ${name}</h2>`+(total?Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([c,v])=>`<div class="row"><div style="flex:1">${ICON[c]||"•"} ${c}<div class="bar"><i style="width:${v/total*100}%"></i></div></div><span>${fmt(v)}</span></div>`).join(""):`<p class="m">No spending recorded.</p>`);
   h+=`<h2>Monthly overview</h2>`+six.slice().reverse().map(x=>`<div class="row"><span>${x.k}</span><div style="text-align:right">Out ${fmt(x.o)}, in ${fmt(x.n)}<br><b class="${x.n<x.o?"over":"in"}">Net ${fmt(x.n-x.o)}</b></div></div>`).join("");
  }
- if(tab==="Budget"){
+ if(view==="Pay"){
+  const l=shifts();
+  h+=pick+`<small>Estimated pay</small><h1>${fmt(l.reduce((s,x)=>s+x.pay,0))}</h1><p class="m">${l.length} shifts, ${l.reduce((s,x)=>s+x.hours,0).toFixed(1)} paid hours</p>`+(msg?`<p><b>${esc(msg)}</b></p>`:"")+(l.map(shiftRow).join("")||`<p class="m">No shifts found. Add a job below, then sync your calendar or add a shift.</p>`);
+  h+=`<details ${(cfg.jobs||[]).length?"":"open"}><summary>Jobs and pay rates</summary>`+(cfg.jobs||[]).map((j,i)=>`<div class="row"><span>${esc(j.name)}<br><small>$${j.wd}/h weekday, $${j.we}/h weekend, ${j.brk} min break from ${j.after}h</small></span><button data-jobdel="${i}">Remove</button></div>`).join("")+[["jn","Word in the event title, e.g. BHC","text",""],["wd","Weekday $ per hour","number",""],["we","Weekend $ per hour","number",""],["brk","Unpaid break (minutes)","number",60],["after","Break applies to shifts of at least (hours)","number",8]].map(([i,t,y,v])=>`<label for="${i}">${t}</label><input id="${i}" type="${y}" value="${v}">`).join("")+`<button class="pri" id="addjob">Save job</button></details>`;
+  h+=`<details><summary>Connect calendar</summary><label for="url">Google secret iCal address or iCloud public link</label><input id="url" type="password" value="${esc(cfg.url||"")}"><button class="pri" id="sync">Sync now</button><label for="ics">Or import an .ics file</label><input id="ics" type="file" accept=".ics"></details>`;
+  h+=`<details><summary>Add a shift by hand</summary><label for="st">Title with time, e.g. BHC Chicken 11-4pm</label><input id="st"><label for="sd">Date</label><input id="sd" type="date" value="${day}"><button class="pri" id="addshift">Add shift</button>`+(cfg.shifts||[]).map((x,i)=>`<div class="row"><span>${x.date} ${esc(x.title)}</span><button data-shiftdel="${i}">Remove</button></div>`).join("")+`</details>`;
+ }
+ if(view==="Trips"){
+  const trips=cfg.trips||[],t=trips.find(x=>x.id===trip),of=id=>list().filter(e=>e.trip===id),add=l=>l.reduce((s,e)=>s+e.c,0),planOf=x=>Object.values(x.plan||{}).reduce((s,v)=>s+v,0);
+  const form=x=>`<label for="tn">Where to</label><input id="tn" maxlength="30" placeholder="e.g. Hanoi" value="${esc(x.name)}"><label for="tf">From</label><input id="tf" type="date" value="${x.from||""}"><label for="tt">To</label><input id="tt" type="date" value="${x.to||""}"><label for="tc">Local currency (optional)</label><input id="tc" maxlength="5" placeholder="e.g. VND" value="${esc(x.cur)}"><label for="tr">How much local currency is S$1</label><input id="tr" type="number" inputmode="decimal" value="${x.rate||""}"><button class="pri" id="tripsave">Save trip</button>`;
+  if(!t)h+=trips.map(x=>`<div class="row"><span><b>✈️ ${esc(x.name)}</b><br><small>${x.from} to ${x.to}<br>${fmt(add(of(x.id)))} spent${planOf(x)?" of "+fmt(planOf(x)):""}</small></span><button data-trip="${x.id}">Open</button></div>`).join("")+`<details ${trips.length?"":"open"}><summary>New trip</summary>${form({})}</details>`;
+  else{
+   const l=of(t.id).sort((a,b)=>b.date.localeCompare(a.date)),used=add(l),plan=planOf(t),e=items[tedit]||{},opt=(a,v)=>a.map(x=>`<option ${x===v?"selected":""}>${x}</option>`).join("");
+   h+=`<button class="back" data-trip="">‹ All trips</button><h2>${esc(t.name)}, ${t.from} to ${t.to}</h2><h1>${fmt(used)}</h1><p class="${plan&&used>plan?"over":"m"}">${plan?(used>plan?fmt(used-plan)+" over":fmt(plan-used)+" left of")+" "+fmt(plan)+" budget":"Set a budget below."}</p>`;
+   h+=`<h2>${tedit?"Edit expense":"Add expense"}</h2><label for="xa">Amount</label><input id="xa" type="number" inputmode="decimal" value="${e.c?e.c/100:""}">`+(t.rate?`<label for="xu">Currency</label><select id="xu"><option value="1">SGD</option><option value="${t.rate}" ${tedit?"":"selected"}>${esc(t.cur||"Local")}</option></select>`:"")+`<label for="xs">Type</label><select id="xs">${opt(TRIP,e.sub)}</select><label for="xp">Paid with</label><select id="xp">${opt(ACCTS,e.acct)}</select><label for="xn">Note (optional)</label><input id="xn" value="${esc(e.note)}"><label for="xd">Date paid</label><input id="xd" type="date" value="${e.date||today()}"><button class="pri" id="tsave">${tedit?"Update expense":"Add expense"}</button>`;
+   h+=`<h2>Budget by type</h2>`+TRIP.map(k=>{const u=add(l.filter(x=>x.sub===k)),b=(t.plan||{})[k]||0;return `<div class="row"><div style="flex:1">${k}<br><small class="${b&&u>b?"over":""}">${fmt(u)} spent</small><div class="bar"><i class="${b&&u>b?"over":""}" style="width:${b?Math.min(100,u/b*100):0}%"></i></div></div><input type="number" inputmode="decimal" data-plan="${k}" aria-label="${k} budget" placeholder="Budget" value="${b?b/100:""}"></div>`}).join("");
+   h+=`<h2>Expenses</h2>`+(l.map(x=>`<div class="row"><span>${esc(x.sub)}<br><small>${x.date} ${esc(x.acct)} ${esc(x.note)}</small></span><div style="text-align:right"><b>${fmt(x.c)}</b><br><button data-edit="${x.id}">Edit</button> <button data-del="${x.id}">Delete</button></div></div>`).join("")||`<p class="m">Nothing yet.</p>`);
+   h+=`<details><summary>Edit trip</summary>${form(t)}<button data-tripdel="${t.id}">Delete trip</button><p class="m">Its expenses stay in History.</p></details>`;
+  }
+ }
+ if(view==="Budget"){
   const set=Object.values(cfg.budget).reduce((s,v)=>s+v,0);
-  h+=`<h2>Budget this month</h2>`+(set?`<p>${set>=total?fmt(set-total)+" left of "+fmt(set):`<span class="over">${fmt(total-set)} over your ${fmt(set)} budget</span>`}</p>`:`<p class="m">No budget yet. Set one below.</p>`);
+  h+=`<h2>Budget this month</h2>`+(set?`<p>${set>=daily?fmt(set-daily)+" left of "+fmt(set):`<span class="over">${fmt(daily-set)} over your ${fmt(set)} budget</span>`}</p>`:`<p class="m">No budget yet. Set one below.</p>`);
   for(const c in CATS){const u=by[c]||0,b=cfg.budget[c]||0,o=u>b&&b>0;
-   h+=`<div class="row"><div style="flex:1">${c}<br><small class="${o?"over":""}">${fmt(u)}${b?" of "+fmt(b)+(o?", over":""):" spent"}</small><div class="bar"><i class="${o?"over":""}" style="width:${b?Math.min(100,u/b*100):0}%"></i></div></div><input type="number" inputmode="decimal" data-b="${c}" aria-label="${c} monthly budget" placeholder="Budget" value="${b?b/100:""}"></div>`}
+   h+=`<div class="row"><div style="flex:1">${ICON[c]||"•"} ${c}<br><small class="${o?"over":""}">${fmt(u)}${b?" of "+fmt(b)+(o?", over":""):" spent"}</small><div class="bar"><i class="${o?"over":""}" style="width:${b?Math.min(100,u/b*100):0}%"></i></div></div><input type="number" inputmode="decimal" data-b="${c}" aria-label="${c} monthly budget" placeholder="Budget" value="${b?b/100:""}"></div>`}
   h+=`<h2>Suggest a budget</h2><label for="inc">Monthly take-home pay (S$)</label><input id="inc" type="number" inputmode="decimal"><button class="pri" id="sug">Fill in suggested budget</button><p class="m">A rough starting split that keeps 20% for savings. It replaces the amounts above, so change them to fit your life.</p>`;
  }
- if(tab==="Accounts"){
+ if(view==="Accounts"){
   h+=`<h2>Balances</h2><p class="m">Type what each app shows now. Later entries update it for you.</p>`+ACCTS.map(a=>`<div class="row"><span>${a}</span><input type="number" step="0.01" inputmode="decimal" data-a="${a}" aria-label="${a} balance" value="${(bal(a)/100).toFixed(2)}"></div>`).join("");
   if(!window.claude)h+=`<h2>Backup</h2><p class="m">Records stay in this browser. Save a backup file now and then.</p><button class="pri" id="backup">Save backup file</button><label for="restore">Restore from a backup file</label><input id="restore" type="file" accept=".json">`;
  }
- if(tab==="History"){
+ if(view==="History"){
   const rs=Object.entries(rules);
   if(rs.length)h+=`<h2>Repeats every month</h2>`+rs.map(([id,r])=>`<div class="row"><div>${esc(r.kind==="spend"?r.cat+", "+r.sub:"Money in")}<br><small>Day ${r.day}, ${esc(r.acct)} ${esc(r.note)}</small></div><div style="text-align:right"><b>${fmt(r.c)}</b><br><button data-stop="${id}">Stop</button></div></div>`).join("");
   h+=`<h2>Entries</h2>`+(mine.length?mine.map(e=>`<div class="row"><div>${esc(e.kind==="spend"?e.cat+", "+e.sub:e.kind==="in"?"Money in":"Transfer to "+e.to)}<br><small>${e.date} ${esc(e.acct)} ${esc(e.note)}</small></div><div style="text-align:right"><b>${fmt(e.c)}</b><br><button data-edit="${e.id}">Edit</button> <button data-del="${e.id}">Delete</button></div></div>`).join(""):`<p class="m">Nothing recorded this month. Add your first entry.</p>`);
  }
  $("app").innerHTML=h;
- $("nav").innerHTML=["Add","Calendar","Tracking","Budget","History","Accounts"].map(t=>`<button data-tab="${t}" class="${t===tab?"on":""}">${t}</button>`).join("");
+}
+function titleTimes(t){
+ const m=t.match(/(\d{1,2})(?:[:.](\d\d))?\s*(am|pm)?\s*(?:-|–|to)\s*(\d{1,2})(?:[:.](\d\d))?\s*(am|pm)?/i);if(!m)return;
+ const h=(n,ap)=>ap?(+n%12)+(ap.toLowerCase()==="pm"?12:0):+n;
+ let b=h(m[4],m[6])+(+m[5]||0)/60,a=h(m[1],m[3])+(+m[2]||0)/60;
+ if(!m[3]&&m[6]){const p=h(m[1],m[6])+(+m[2]||0)/60;if(p<b)a=p}
+ if(b<=a)b+=!m[6]&&b+12>a?12:24;
+ return b-a;
+}
+let events=[];
+function readICS(text){
+ const root=new ICAL.Component(ICAL.parse(text)),all=root.getAllSubcomponents("vevent").map(c=>new ICAL.Event(c)),out=[];
+ root.getAllSubcomponents("vtimezone").forEach(z=>ICAL.TimezoneService.register(z));
+ const end=new Date();end.setFullYear(end.getFullYear()+1);
+ const add=(title,a,b)=>{const d=a.toJSDate();out.push({title:title||"",date:new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10),len:a.isDate?0:(b.toJSDate()-d)/36e5})};
+ for(const e of all.filter(e=>!e.isRecurrenceException())){
+  if(!e.isRecurring()){add(e.summary,e.startDate,e.endDate);continue}
+  all.filter(x=>x.isRecurrenceException()&&x.uid===e.uid).forEach(x=>e.relateException(x));
+  const it=e.iterator();let n,i=0;
+  while(i++<3000&&(n=it.next())&&n.toJSDate()<end){const o=e.getOccurrenceDetails(n);add(o.item.summary,o.startDate,o.endDate)}
+ }
+ return out;
+}
+function shifts(){
+ return events.concat(cfg.shifts||[]).filter(e=>e.date.startsWith(month)).flatMap(e=>{
+  const j=(cfg.jobs||[]).find(j=>e.title.toLowerCase().includes(j.name.toLowerCase())),len=titleTimes(e.title)||e.len;
+  if(!j||!len)return [];
+  const brk=len>=j.after?j.brk/60:0,hours=Math.max(0,len-brk),we=[0,6].includes(new Date(e.date+"T12:00").getDay()),rate=we?j.we:j.wd;
+  return [{...e,hours,brk,rate,pay:Math.round(hours*rate*100)}];
+ }).sort((a,b)=>a.date.localeCompare(b.date));
+}
+const shiftRow=x=>`<div class="row"><span>💼 ${esc(x.title)}<br><small>${x.date}, ${x.hours.toFixed(2)}h × $${x.rate}${x.brk?", break taken off":""}</small></span><b class="in">${fmt(x.pay)}</b></div>`;
+function useICS(text){events=readICS(text);try{localStorage.setItem("ics",text)}catch(e){}say("Calendar updated")}
+async function sync(){
+ if(!cfg.url)return;
+ try{const r=await fetch("/api/cal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:cfg.url})});
+  if(!r.ok)throw 0;useICS(await r.text())}catch(e){say("Couldn’t sync the calendar. Check the link.")}
 }
 function say(t){msg=t;draw()}
 async function put(id,v){try{await store.set(id,v)}catch(e){say("That didn’t save. Your browser storage may be full or blocked.")}}
@@ -122,10 +200,27 @@ document.addEventListener("click",async ev=>{
   const id=editing||"e"+Date.now()+Math.random().toString(36).slice(2,6);editing=null;
   items[id]=e;month=e.date.slice(0,7);say("Saved "+fmt(c));put(id,e);return}
  if(b.id==="backup"){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([localStorage.getItem("spend")||"{}"],{type:"application/json"}));a.download="spending-backup-"+today()+".json";a.click();return}
+ if(d.trip!==undefined){trip=d.trip;tedit=null;msg="";draw();scrollTo(0,0);return}
+ if(b.id==="tripsave"){const name=$("tn").value.trim(),from=$("tf").value,to=$("tt").value;if(!name||!from||!to||to<from){say("Enter a place and a start and end date.");return}
+  const all=cfg.trips||[],old=all.find(x=>x.id===trip),t={plan:{},...old,id:old?.id||"t"+Date.now(),name,from,to,cur:$("tc").value.trim().toUpperCase(),rate:+$("tr").value||0};
+  cfg.trips=old?all.map(x=>x.id===t.id?t:x):[...all,t];trip=t.id;say("Trip saved");scrollTo(0,0);put("config",cfg);return}
+ if(b.id==="tsave"){const c=Math.round(cents($("xa").value)/(+$("xu")?.value||1));if(!(c>0)){say("Enter an amount.");return}
+  const id=tedit||"e"+Date.now(),e={kind:"spend",c,cat:"Trip",sub:$("xs").value,acct:$("xp").value,note:$("xn").value.trim(),date:$("xd").value||today(),to:"",trip,at:items[id]?.at||Date.now()};
+  items[id]=e;tedit=null;say("Saved "+fmt(c));put(id,e);return}
+ if(d.tripdel){if(b.textContent==="Delete trip"){b.textContent="Tap again to delete";return}
+  cfg.trips=cfg.trips.filter(t=>t.id!==d.tripdel);for(const id in items)if(items[id].trip===d.tripdel){items[id]={...items[id],trip:"",cat:"Other"};put(id,items[id])}
+  trip="";say("Trip deleted");put("config",cfg);return}
+ if(d.more){more=d.more;msg="";draw();return}
+ if(b.id==="addjob"){const n=$("jn").value.trim(),wd=+$("wd").value,we=+$("we").value;if(!n||!(wd>0)||!(we>0)){say("Enter the job word and both rates.");return}
+  cfg.jobs=[...(cfg.jobs||[]),{name:n,wd,we,brk:+$("brk").value||0,after:+$("after").value||0}];say("Job saved");put("config",cfg);return}
+ if(b.id==="addshift"){const title=$("st").value.trim(),date=$("sd").value;if(!date||!titleTimes(title)){say("Add a date and a time such as 11-4pm.");return}
+  cfg.shifts=[...(cfg.shifts||[]),{title,date,len:0}];month=date.slice(0,7);say("Shift added");put("config",cfg);return}
+ if(d.jobdel||d.shiftdel){const k=d.jobdel?"jobs":"shifts";cfg[k]=cfg[k].filter((_,i)=>i!==+(d.jobdel||d.shiftdel));draw();put("config",cfg);return}
+ if(b.id==="sync"){cfg.url=$("url").value.trim();put("config",cfg);sync();return}
  if(b.id==="sug"){const i=cents($("inc").value);if(!(i>0))return;
   [["Food",.25],["Transport",.1],["Shopping",.1],["Bills",.2],["Fun",.07],["Health",.03],["Other",.05]].forEach(([k,p])=>cfg.budget[k]=Math.round(i*p/100)*100);
   draw();put("config",cfg);return}
- if(d.edit){const e=items[d.edit];editing=d.edit;tab="Add";kind=e.kind;cat=e.cat;sub=e.sub;acct=e.acct;msg="";draw();$("amt").value=e.c/100;if($("note"))$("note").value=e.note;$("date").value=e.date;if($("to"))$("to").value=e.to;scrollTo(0,0);return}
+ if(d.edit){const e=items[d.edit];if(e.trip){tab="Trips";trip=e.trip;tedit=d.edit;msg="";draw();scrollTo(0,0);return}editing=d.edit;tab="Add";kind=e.kind;cat=e.cat;sub=e.sub;acct=e.acct;msg="";draw();$("amt").value=e.c/100;if($("note"))$("note").value=e.note;$("date").value=e.date;if($("to"))$("to").value=e.to;scrollTo(0,0);return}
  if(d.stop){if(b.textContent==="Stop"){b.textContent="Tap again";return}
   delete rules[d.stop];say("Stopped repeating");try{await store.del(d.stop)}catch(e){say("Couldn’t stop it. Try again.")}return}
  if(d.del){if(b.textContent==="Delete"){b.textContent="Tap again";return}
@@ -134,7 +229,7 @@ document.addEventListener("click",async ev=>{
  if(d.go){month=d.go;draw();scrollTo(0,0);return}
  // keep what was typed while switching chips
  const keep=["amt","note","date",...(d.cat||d.sub?[]:["other"])].map(i=>[i,$(i)?.value]);
- if(d.tab){tab=d.tab;editing=null}else if(d.kind)kind=d.kind;else if(d.cat){cat=d.cat;sub=CATS[cat][0]}else if(d.sub)sub=d.sub;else if(d.acct)acct=d.acct;
+ if(d.tab){tab=d.tab;editing=null;trip="";tedit=null;scrollTo(0,0)}else if(d.kind)kind=d.kind;else if(d.cat){cat=d.cat;sub=CATS[cat][0]}else if(d.sub)sub=d.sub;else if(d.acct)acct=d.acct;
  else if(d.m){const [y,m]=month.split("-").map(Number);month=new Date(Date.UTC(y,m-1+ +d.m,1)).toISOString().slice(0,7)}else return;
  msg="";draw();if(!d.tab)keep.forEach(([i,v])=>{if(v&&$(i))$(i).value=v});
 });
@@ -142,7 +237,9 @@ document.addEventListener("change",ev=>{
  const t=ev.target,d=t.dataset,v=cents(t.value)||0;
  if(t.id==="restore"){t.files[0]?.text().then(x=>{const n=JSON.parse(x),o=JSON.parse(localStorage.getItem("spend")||"{}");localStorage.setItem("spend",JSON.stringify({...o,...n}));location.reload()}).catch(()=>say("That file couldn’t be restored."));return}
  if(t.id==="month"){if(t.value){month=t.value;draw()}return}
+ if(t.id==="ics"){t.files[0]?.text().then(useICS).catch(()=>say("Couldn’t read that file."));return}
  if(t.id==="rep"){rep=t.checked;return}
+ if(d.plan){cfg.trips=cfg.trips.map(x=>x.id===trip?{...x,plan:{...x.plan,[d.plan]:v}}:x);put("config",cfg);draw();return}
  if(d.b)cfg.budget[d.b]=v;else if(d.a)cfg.open[d.a]=v-net(d.a);else return;
  put("config",cfg);draw();
 });
@@ -155,13 +252,14 @@ function run(){
    items[eid]=e;put(eid,e);m=new Date(Date.UTC(y,mo,1)).toISOString().slice(0,7)}
   if(m!==r.next){rules[id]={...r,next:m};put(id,rules[id])}}
 }
-function load(all){items={};rules={};for(const k in all){if(k==="config")cfg={open:{...all[k].open},budget:{...all[k].budget}};else if(k[0]==="r")rules[k]=all[k];else items[k]=all[k]}}
+function load(all){items={};rules={};for(const k in all){if(k==="config")cfg={...all[k],open:{...all[k].open},budget:{...all[k].budget}};else if(k[0]==="r")rules[k]=all[k];else items[k]=all[k]}}
 function local(){
  let all={};try{all=JSON.parse(localStorage.getItem("spend"))||{}}catch(e){}
  const save=()=>localStorage.setItem("spend",JSON.stringify(all));
  store={set:async(k,v)=>{all[k]=v;save()},del:async k=>{delete all[k];save()}};
  load(all);run();ready=true;navigator.storage?.persist?.();draw();
 }
+try{const t=localStorage.getItem("ics");if(t)events=readICS(t)}catch(e){}
 (async()=>{
  const db=window.claude&&await window.claude.use("db"),user=db&&await window.claude.use("user");
  if(!db||!user)return local();
@@ -172,5 +270,5 @@ function local(){
   const all={};s.docs.forEach(x=>all[x.id]=x.data());load(all);if(!s.metadata?.fromCache)run();
   const typing=ready&&document.activeElement?.tagName==="INPUT";ready=true;if(!typing)draw();
  },()=>{$("app").textContent="Couldn’t load your records. Reopen the page to try again."});
-})().catch(()=>{$("app").textContent="Couldn’t load your records. Reopen the page to try again."});
+})().then(sync).catch(()=>{$("app").textContent="Couldn’t load your records. Reopen the page to try again."});
 </script></body></html>
