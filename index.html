@@ -114,15 +114,15 @@ function draw(){
  }
  if(view==="Pay"){
   const l=shifts(),sal=salary(),x=(cfg.shifts||[])[eshift]||pre||{},opt=(v,t,c)=>`<option value="${v}" ${v===c?"selected":""}>${t}</option>`,f=(i,t,y,v)=>`<label for="${i}">${t}</label><input id="${i}" type="${y}" value="${esc(v)}" ${y==="number"?'inputmode="decimal" step="any"':""}>`;
-  h+=pick+`<small>Estimated pay</small><h1>${fmt(payTotal())}</h1>`+(msg?`<p><b>${esc(msg)}</b></p>`:"")+l.map(shiftRow).join("")+sal.map(r=>`<div class="row"><span>${esc(r.sub)}<br><small>Monthly salary, ${r.date}</small></span><b class="in">${fmt(r.c)}</b></div>`).join("");
+  h+=pick+`<small>Estimated take-home pay</small><h1>${fmt(payTotal())}</h1><p class="m">Before CPF ${fmt(payParts().gross)}, your CPF −${fmt(payParts().cpf)}</p>`+(msg?`<p><b>${esc(msg)}</b></p>`:"")+l.map(shiftRow).join("")+sal.map(r=>`<div class="row"><span>${esc(r.sub)}<br><small>Monthly salary, ${r.date}</small></span><b class="in">${fmt(r.g||r.c)}</b></div>`).join("");
   h+=`<h2>${eshift>=0?"Edit shift":"Add work"}</h2>`+((cfg.presets||[]).length?`<p class="m">Saved shifts: pick the date, tap one, then Save.</p><div class="chips">`+cfg.presets.map((q,i)=>`<button data-pre="${i}" class="${pre===q?"on":""}">${esc(label(q))}</button>`).join("")+`</div>`:"")+`<label for="pm">How are you paid?</label><select id="pm">${opt("hour","Per hour",pm)}${opt("flat","Fixed per shift or day",pm)}${eshift>=0?"":opt("month","Monthly salary",pm)}</select>`+f("st","Job or event name","text",x.title||"")+f("sd",pm==="month"?"First pay date":"Date","date",x.date||day)
   +(pm==="month"&&eshift<0?f("amt2","Amount per month ($)","number","")+`<label for="pa">Paid into</label><select id="pa">${ACCTS.map(a=>`<option>${a}</option>`).join("")}</select>`
   :f("s1","Start","time",x.start||"")+f("s2","End","time",x.end||"")+f("amt2",pm==="flat"?"Pay for the shift ($)":"Pay per hour ($)","number",x.rate||"")+f("we",pm==="flat"?"Weekend pay (blank if same)":"Weekend pay per hour (blank if same)","number",x.we||"")+f("bk","Unpaid break in minutes (0 if break is paid)","number",x.brk||0)+`<label><input id="sk" type="checkbox" style="width:auto" checked> Save this shift for next time</label>`)
-  +`<button class="pri" id="addshift">Save</button>`;
+  +`<label><input id="cpf" type="checkbox" style="width:auto" ${x.cpf!==false?"checked":""}> This job has CPF</label><button class="pri" id="addshift">Save</button>`;
   const rs=Object.entries(rules).filter(([,r])=>r.cat==="Salary");
   if(rs.length)h+=`<h2>Monthly salary</h2>`+rs.map(([id,r])=>`<div class="row"><span>${esc(r.sub)}<br><small>${fmt(r.c)} on day ${r.day}, into ${esc(r.acct)}</small></span><button data-stop="${id}">Stop</button></div>`).join("");
   if((cfg.presets||[]).length)h+=`<details><summary>Remove saved shifts</summary>`+cfg.presets.map((q,i)=>`<div class="row"><span>${esc(label(q))}</span><button data-predel="${i}">Remove</button></div>`).join("")+`</details>`;
-  h+=`<details><summary>Auto-pay from your calendar (optional)</summary><p class="m">Set a rate once. Events with that name are then counted for you.</p>`+(cfg.jobs||[]).map((j,i)=>`<div class="row"><span>${esc(j.name)}<br><small>$${j.wd}/h weekday, $${j.we}/h weekend, ${j.brk} min unpaid break from ${j.after}h</small></span><button data-jobdel="${i}">Remove</button></div>`).join("")+f("jn","Name used in your calendar events","text","")+f("wd","Weekday $ per hour","number","")+f("we","Weekend $ per hour (blank if same)","number","")+f("brk","Unpaid break in minutes","number",0)+f("after","Only for shifts of at least (hours)","number",0)+`<button class="pri" id="addjob">Save rate</button><label for="url">Google secret iCal address or iCloud public link</label><input id="url" type="password" value="${esc(cfg.url||"")}"><button class="pri" id="sync">Sync calendar</button><label for="ics">Or import an .ics file</label><input id="ics" type="file" accept=".ics"></details>`;
+  h+=`<details><summary>Auto-pay from your calendar (optional)</summary><p class="m">Set a rate once. Events with that name are then counted for you.</p>`+(cfg.jobs||[]).map((j,i)=>`<div class="row"><span>${esc(j.name)}<br><small>$${j.wd}/h weekday, $${j.we}/h weekend, ${j.brk} min unpaid break from ${j.after}h</small></span><button data-jobdel="${i}">Remove</button></div>`).join("")+f("jn","Name used in your calendar events","text","")+f("wd","Weekday $ per hour","number","")+f("we","Weekend $ per hour (blank if same)","number","")+f("brk","Unpaid break in minutes","number",0)+f("after","Only for shifts of at least (hours)","number",0)+`<label><input id="jcpf" type="checkbox" style="width:auto" checked> This job has CPF</label><button class="pri" id="addjob">Save rate</button><label for="url">Google secret iCal address or iCloud public link</label><input id="url" type="password" value="${esc(cfg.url||"")}"><button class="pri" id="sync">Sync calendar</button><label for="ics">Or import an .ics file</label><input id="ics" type="file" accept=".ics"></details>`;
  }
  if(view==="Trips"){
   const trips=cfg.trips||[],t=trips.find(x=>x.id===trip),of=id=>list().filter(e=>e.trip===id),add=l=>l.reduce((s,e)=>s+e.c,0),planOf=x=>Object.values(x.plan||{}).reduce((s,v)=>s+v,0);
@@ -180,11 +180,11 @@ const clock=t=>{const h=+t.slice(0,2),m=t.slice(3);return (h%12||12)+(m!=="00"?"
 const label=q=>q.title+(q.start&&q.end?" "+clock(q.start)+"-"+clock(q.end):"");
 function shifts(){
  return events.map(e=>({...e})).concat((cfg.shifts||[]).map((e,i)=>({...e,i}))).filter(e=>e.date.startsWith(month)).flatMap(e=>{
-  if(e.mode){const hours=Math.max(0,e.len-e.brk/60);return [{...e,hours,pay:Math.round((e.mode==="flat"?e.rate:hours*e.rate)*100)}]}
+  if(e.mode){const hours=Math.max(0,e.len-e.brk/60);return [{...e,key:e.title,cpf:e.cpf!==false,hours,pay:Math.round((e.mode==="flat"?e.rate:hours*e.rate)*100)}]}
   const j=(cfg.jobs||[]).find(j=>e.title.toLowerCase().includes(j.name.toLowerCase())),len=titleTimes(e.title)||e.len;
   if(!j||!len)return [];
   const brk=len>=j.after?j.brk:0,hours=Math.max(0,len-brk/60),rate=[0,6].includes(new Date(e.date+"T12:00").getDay())?j.we:j.wd;
-  return [{...e,hours,brk,rate,pay:Math.round(hours*rate*100)}];
+  return [{...e,key:j.name,cpf:j.cpf!==false,hours,brk,rate,pay:Math.round(hours*rate*100)}];
  }).sort((a,b)=>a.date.localeCompare(b.date));
 }
 function salary(){
@@ -192,7 +192,15 @@ function salary(){
  const due=Object.values(rules).filter(r=>r.cat==="Salary"&&r.next<=month).map(r=>{const [y,m]=month.split("-").map(Number);return {...r,date:month+"-"+String(Math.min(r.day,new Date(y,m,0).getDate())).padStart(2,"0")}});
  return got.concat(due);
 }
-const payTotal=()=>shifts().concat(salary()).reduce((s,x)=>s+(x.pay??x.c),0);
+// Employee CPF, 2026 rates, age 55 and below. Amounts are in cents.
+const cpfOn=w=>w<=50000?0:Math.floor((w<=75000?0.6*(w-50000):0.2*Math.min(w,800000))/100+1e-9)*100;
+function payParts(){
+ const rows=shifts().concat(salary().map(x=>({key:x.sub,cpf:!!x.g&&x.cpf!==false,pay:x.g||x.c}))),jobs={};
+ let gross=0;rows.forEach(x=>{gross+=x.pay;if(x.cpf){const k=x.key.trim().toLowerCase();jobs[k]=(jobs[k]||0)+x.pay}});
+ const cpf=Object.values(jobs).reduce((s,w)=>s+cpfOn(w),0);
+ return {gross,cpf,net:gross-cpf};
+}
+const payTotal=()=>payParts().net;
 const shiftRow=x=>`<div class="row"><span>💼 ${esc(x.title)}<br><small>${x.date}, ${x.mode==="flat"?"fixed pay":x.hours.toFixed(2)+"h × $"+x.rate}${x.brk?", "+x.brk+" min break off":""}</small></span><div style="text-align:right"><b class="in">${fmt(x.pay)}</b>${x.i>=0?`<br><button data-shiftedit="${x.i}">Edit</button> <button data-shiftdel="${x.i}">Delete</button>`:""}</div></div>`;
 function useICS(text){events=readICS(text);try{localStorage.setItem("ics",text)}catch(e){}say("Calendar updated")}
 async function sync(){
@@ -226,14 +234,14 @@ document.addEventListener("click",async ev=>{
   trip="";say("Trip deleted");put("config",cfg);return}
  if(d.more){more=d.more;msg="";draw();return}
  if(b.id==="addjob"){const n=$("jn").value.trim(),wd=+$("wd").value,we=+$("we").value||wd;if(!n||!(wd>0)){say("Enter the name and weekday rate.");return}
-  cfg.jobs=[...(cfg.jobs||[]),{name:n,wd,we,brk:+$("brk").value||0,after:+$("after").value||0}];say("Rate saved");put("config",cfg);return}
+  cfg.jobs=[...(cfg.jobs||[]),{name:n,wd,we,brk:+$("brk").value||0,after:+$("after").value||0,cpf:$("jcpf").checked}];say("Rate saved");put("config",cfg);return}
  if(b.id==="addshift"){const title=$("st").value.trim(),date=$("sd").value,rate=+$("amt2").value;if(!title||!date||!(rate>0)){say("Enter the name, date and pay.");return}
   month=date.slice(0,7);
-  if($("pm").value==="month"){const id="r"+Date.now(),r={kind:"in",c:Math.round(rate*100),acct:$("pa").value,cat:"Salary",sub:title,note:title,to:"",day:+date.slice(8),next:month};rules[id]=r;put(id,r);run();say("Salary saved");return}
+  if($("pm").value==="month"){const id="r"+Date.now(),g=Math.round(rate*100),cpf=$("cpf").checked,r={kind:"in",c:g-(cpf?cpfOn(g):0),g,cpf,acct:$("pa").value,cat:"Salary",sub:title,note:title,to:"",day:+date.slice(8),next:month};rules[id]=r;put(id,r);run();say("Salary saved");return}
   const start=$("s1").value,end=$("s2").value,hr=t=>+t.slice(0,2)+t.slice(3)/60,mode=$("pm").value;
   let len=start&&end?(hr(end)-hr(start)+24)%24:0;if(mode==="hour"&&!len){say("Enter the start and end time.");return}
-  const brk=+$("bk").value||0,we=+$("we").value||0,x={title,date,mode,rate:we&&[0,6].includes(new Date(date+"T12:00").getDay())?we:rate,start,end,len,brk};
-  if($("sk").checked){const q={title,mode,rate,we,start,end,len,brk},ps=cfg.presets||[],same=o=>label(o)===label(q);cfg.presets=ps.some(same)?ps.map(o=>same(o)?q:o):[...ps,q]}
+  const brk=+$("bk").value||0,we=+$("we").value||0,x={title,date,cpf:$("cpf").checked,mode,rate:we&&[0,6].includes(new Date(date+"T12:00").getDay())?we:rate,start,end,len,brk};
+  if($("sk").checked){const q={title,cpf:x.cpf,mode,rate,we,start,end,len,brk},ps=cfg.presets||[],same=o=>label(o)===label(q);cfg.presets=ps.some(same)?ps.map(o=>same(o)?q:o):[...ps,q]}
   day=date;pre=null;
   const all=cfg.shifts||[];
   cfg.shifts=eshift>=0?all.map((o,i)=>i===eshift?x:o):[...all,x];eshift=-1;say("Shift saved");put("config",cfg);return}
@@ -274,7 +282,7 @@ function run(){
  for(const id in rules){let r=rules[id],m=r.next;
   for(;;){const [y,mo]=m.split("-").map(Number),date=m+"-"+String(Math.min(r.day,new Date(y,mo,0).getDate())).padStart(2,"0");
    if(date>today())break;
-   const eid="e"+id+m,e={kind:r.kind,c:r.c,acct:r.acct,cat:r.cat,sub:r.sub,note:r.note,to:"",date,at:Date.now()};
+   const eid="e"+id+m,e={kind:r.kind,c:r.c,acct:r.acct,cat:r.cat,sub:r.sub,note:r.note,to:"",date,at:Date.now(),...(r.g?{g:r.g,cpf:r.cpf}:{})};
    items[eid]=e;put(eid,e);m=new Date(Date.UTC(y,mo,1)).toISOString().slice(0,7)}
   if(m!==r.next){rules[id]={...r,next:m};put(id,rules[id])}}
 }
