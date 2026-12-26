@@ -51,6 +51,10 @@ function calc(){
  if(h&&h>=(j.after||0))h-=(j.brk||0)/60;
  form.amt=h>0&&rate?(h*rate).toFixed(2):"";
 }
+// Saved shifts belong to a job; ones saved in the earlier version are carried over.
+const shiftsOf=j=>j.shifts||(all.config?.presets||[]).filter(p=>p.title===j.name&&p.start).map(p=>({start:p.start,end:p.end}));
+const clock=t=>{const h=+t.slice(0,2),m=t.slice(3);return (h%12||12)+(m!=="00"?":"+m:"")+(h<12?"am":"pm")};
+const saveJob=j=>{all.config={...all.config,jobs:jobs().map(x=>x.name===j.name?j:x)}};
 function pick(name){
  const last=records().filter(e=>e.kind==="in"&&e.note===name).pop();
  form={...form,job:name,note:name,start:last?.start||"",end:last?.end||""};calc();
@@ -68,7 +72,7 @@ function draw(){
   +field("wd",type==="month"?"Amount per month ($)":type==="flat"?"Weekday pay per shift ($)":"Weekday pay per hour ($)","number",j.wd||"")
   +(type==="month"?"":field("we","Weekend pay (blank if same)","number",j.we||""))
   +(type==="hour"?field("brk","Unpaid break in minutes (0 if paid)","number",j.brk||0)+field("after","Break applies from how many hours","number",j.after||0):"")
-  +`<label><input id="jcpf" type="checkbox" style="width:auto" ${j.cpf===false?"":"checked"}> This job has CPF</label><div class="two"><button class="big" data-a="jobsave" style="grid-column:1/-1">Save job</button></div>`+(jf.i>=0?`<button data-a="jobdel">Delete job</button>`:"");
+  +`<label><input id="jcpf" type="checkbox" style="width:auto" ${j.cpf===false?"":"checked"}> This job has CPF</label><div class="two"><button class="big" data-a="jobsave" style="grid-column:1/-1">Save job</button></div>`+(jf.i>=0&&shiftsOf(j).length?`<label>Saved shifts (tap to remove)</label><div class="chips">${shiftsOf(j).map((x,i)=>`<button data-unshift="${i}">${clock(x.start)}-${clock(x.end)} ✕</button>`).join("")}</div><p></p>`:"")+(jf.i>=0?`<button data-a="jobdel">Delete job</button>`:"");
   return;
  }
  if(form&&form.kind==="in"){
@@ -77,7 +81,7 @@ function draw(){
   <div class="chips">${jobs().map(x=>`<button data-job="${esc(x.name)}" class="${x.name===f.job?"on":""}">${esc(x.name)}</button>`).join("")}<button data-job="" class="${j?"":"on"}">Other</button><button data-a="jobnew">＋ New job</button></div>
   ${j?`<p><button data-a="jobedit">Edit ${esc(j.name)} details</button></p>`:field("note","From","text",f.note)}
   ${field("date","Date","date",f.date)}
-  ${j&&(j.type||"hour")==="hour"?`<div class="two"><div>${field("start","Start","time",f.start||"")}</div><div>${field("end","End","time",f.end||"")}</div></div>`:""}
+  ${j&&(j.type||"hour")==="hour"?(shiftsOf(j).length?`<label>Saved shifts</label><div class="chips">${shiftsOf(j).map((x,i)=>`<button data-shift="${i}" class="${x.start===f.start&&x.end===f.end?"on":""}">${clock(x.start)}-${clock(x.end)}</button>`).join("")}</div>`:"")+`<div class="two"><div>${field("start","Start","time",f.start||"")}</div><div>${field("end","End","time",f.end||"")}</div></div><label><input id="keep" type="checkbox" style="width:auto"> Save this shift for next time</label>`:""}
   ${field("amt",f.cpf?"Pay before CPF ($)":"Amount ($)","number",f.amt)}
   <div class="two"><button class="big" data-a="save" style="grid-column:1/-1">Save</button></div>${f.id?`<button data-a="del">Delete</button>`:""}`;
   return;
@@ -135,6 +139,8 @@ document.addEventListener("click",ev=>{
  if(d.a==="spend"||d.a==="in"){form={kind:d.a,cat:"Food",amt:"",note:"",job:"",date:today()};if(d.a==="in"&&jobs()[0]){pick(jobs()[0].name);form.cpf=jobs()[0].cpf!==false}}
  else if(d.id){const e=all[d.id],n=e.kind==="in"?title(e):e.note||"";form={id:d.id,kind:e.kind,cat:e.cat,amt:(e.g||e.c)/100,note:n,job:jobNamed(n)?n:"",start:e.start,end:e.end,cpf:e.cpf,date:e.date}}
  else if(d.job!==undefined){hold();if(d.job)pick(d.job),form.cpf=jobNamed(d.job).cpf!==false;else form={...form,job:"",note:"",cpf:false}}
+ else if(d.shift){hold();const x=shiftsOf(jobNamed(form.job))[+d.shift];form.start=x.start;form.end=x.end;calc()}
+ else if(d.unshift){const j=jobs()[jf.i];saveJob({...j,shifts:shiftsOf(j).filter((_,i)=>i!==+d.unshift)});store("Shift removed")}
  else if(d.a==="jobnew"){hold();jf={i:-1}}
  else if(d.a==="jobedit"){hold();jf={i:jobs().findIndex(j=>j.name===form.job)}}
  else if(d.a==="jobback")jf=null;
@@ -157,6 +163,8 @@ document.addEventListener("click",ev=>{
   const id=form.id||"e"+Date.now();
   all[id]={...all[id],kind:form.kind,c,cat:form.kind==="spend"?form.cat:"Pay",note:(form.job||form.note||"").trim(),date:form.date};
   if(form.kind==="in")Object.assign(all[id],{g:c,cpf:!!form.cpf,start:form.start||"",end:form.end||""});
+  const j=jobNamed(form.job);
+  if(j&&$("keep")?.checked&&form.start&&form.end){const l=shiftsOf(j);if(!l.some(x=>x.start===form.start&&x.end===form.end))saveJob({...j,shifts:[...l,{start:form.start,end:form.end}]})}
   month=form.date.slice(0,7);day=form.date;form=null;store("Saved")}
  else if(d.a==="del"){if(b.textContent==="Delete"){b.textContent="Tap again to delete";return}delete all[form.id];form=null;store("Deleted")}
  draw();scrollTo(0,0);
