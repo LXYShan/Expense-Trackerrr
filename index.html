@@ -30,15 +30,58 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const fmt=c=>"$"+(c/100).toFixed(2);
 const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
-let all={},month=today().slice(0,7),form=null,timer,day=today(),history=false;
+let all={},month=today().slice(0,7),form=null,timer,day=today(),history=false,jf=null;
 try{all=JSON.parse(localStorage.getItem("spend"))||{}}catch(e){}
 navigator.storage?.persist?.();
-const records=()=>Object.entries(all).filter(([,e])=>e.kind==="spend"||e.kind==="in").map(([id,e])=>({id,...e}));
+// Employee CPF (2026, age 55 and below), in cents. It is worked out per job per month.
+const cpfOn=w=>w<=50000?0:Math.floor((w<=75000?0.6*(w-50000):0.2*Math.min(w,800000))/100+1e-9)*100;
+function records(){
+ const done={};
+ return Object.entries(all).filter(([,e])=>e.kind==="spend"||e.kind==="in").map(([id,e])=>({id,...e})).sort((a,b)=>a.date.localeCompare(b.date)).map(e=>{
+  if(e.kind!=="in"||!e.cpf||!e.g)return e;const k=e.note.toLowerCase()+e.date.slice(0,7),was=done[k]||0;done[k]=was+e.g;return {...e,c:e.g-(cpfOn(done[k])-cpfOn(was))}});
+}
+const jobs=()=>all.config?.jobs||[];
+const jobNamed=n=>jobs().find(j=>j.name===n);
+// Work out the pay from the saved job, the date and the hours.
+function calc(){
+ const j=jobNamed(form.job);if(!j)return;
+ const weekend=[0,6].includes(new Date(form.date+"T12:00").getDay()),rate=j.type!=="month"&&weekend?j.we:j.wd;
+ if(j.type==="month"||j.type==="flat"){form.amt=rate||"";return}
+ const n=t=>+t.slice(0,2)+t.slice(3)/60;let h=form.start&&form.end?(n(form.end)-n(form.start)+24)%24:0;
+ if(h&&h>=(j.after||0))h-=(j.brk||0)/60;
+ form.amt=h>0&&rate?(h*rate).toFixed(2):"";
+}
+function pick(name){
+ const last=records().filter(e=>e.kind==="in"&&e.note===name).pop();
+ form={...form,job:name,note:name,start:last?.start||"",end:last?.end||""};calc();
+}
 function toast(t){$("toast").textContent=t;$("toast").classList.add("show");clearTimeout(timer);timer=setTimeout(()=>$("toast").classList.remove("show"),2000)}
 function store(msg){try{localStorage.setItem("spend",JSON.stringify(all));toast(msg)}catch(e){toast("That didn’t save")}}
 const title=e=>e.kind==="spend"?(e.cat||"Other"):(e.note||e.sub||"Pay");
 
 function draw(){
+ const field=(i,t,type,v)=>`<label for="${i}">${t}</label><input id="${i}" type="${type}" value="${esc(v)}" ${type==="number"?'inputmode="decimal" step="any"':""}>`;
+ if(jf){
+  const j=jobs()[jf.i]||{},type=jf.type||j.type||"hour";
+  $("app").innerHTML=`<button data-a="jobback">‹ Back</button><h2>${jf.i>=0?"Edit job":"New job"}</h2>`+field("jn","Job name","text",jf.name??j.name??"")
+  +`<label>How it pays</label><div class="chips">${[["hour","Per hour"],["flat","Per shift"],["month","Monthly"]].map(([v,t])=>`<button data-type="${v}" class="${v===type?"on":""}">${t}</button>`).join("")}</div>`
+  +field("wd",type==="month"?"Amount per month ($)":type==="flat"?"Weekday pay per shift ($)":"Weekday pay per hour ($)","number",j.wd||"")
+  +(type==="month"?"":field("we","Weekend pay (blank if same)","number",j.we||""))
+  +(type==="hour"?field("brk","Unpaid break in minutes (0 if paid)","number",j.brk||0)+field("after","Break applies from how many hours","number",j.after||0):"")
+  +`<label><input id="jcpf" type="checkbox" style="width:auto" ${j.cpf===false?"":"checked"}> This job has CPF</label><div class="two"><button class="big" data-a="jobsave" style="grid-column:1/-1">Save job</button></div>`+(jf.i>=0?`<button data-a="jobdel">Delete job</button>`:"");
+  return;
+ }
+ if(form&&form.kind==="in"){
+  const f=form,j=jobNamed(f.job);
+  $("app").innerHTML=`<button data-a="back">‹ Back</button><h2>${f.id?"Edit":"Add"} money in</h2>
+  <div class="chips">${jobs().map(x=>`<button data-job="${esc(x.name)}" class="${x.name===f.job?"on":""}">${esc(x.name)}</button>`).join("")}<button data-job="" class="${j?"":"on"}">Other</button><button data-a="jobnew">＋ New job</button></div>
+  ${j?`<p><button data-a="jobedit">Edit ${esc(j.name)} details</button></p>`:field("note","From","text",f.note)}
+  ${field("date","Date","date",f.date)}
+  ${j&&(j.type||"hour")==="hour"?`<div class="two"><div>${field("start","Start","time",f.start||"")}</div><div>${field("end","End","time",f.end||"")}</div></div>`:""}
+  ${field("amt",f.cpf?"Pay before CPF ($)":"Amount ($)","number",f.amt)}
+  <div class="two"><button class="big" data-a="save" style="grid-column:1/-1">Save</button></div>${f.id?`<button data-a="del">Delete</button>`:""}`;
+  return;
+ }
  if(form){
   const f=form,pay=f.kind==="in";
   const names=[...new Set(records().filter(e=>e.kind==="in").map(title))].slice(-6);
@@ -85,14 +128,25 @@ const row=e=>`<button class="row" data-id="${e.id}"><span>${esc(title(e))}<small
 // A month without its own budget uses the latest earlier one.
 function budgetFor(m){const k=Object.keys(all).filter(k=>k.startsWith("budget:")&&k.slice(7)<=m).sort().pop();return k?all[k].c:0}
 // keep typed values when redrawing the form
-function hold(){form.amt=$("amt").value;form.note=$("note").value;form.date=$("date").value}
+function hold(){for(const k of ["amt","note","date","start","end"])if($(k))form[k]=$(k).value}
 
 document.addEventListener("click",ev=>{
  const b=ev.target.closest("button");if(!b)return;const d=b.dataset;
- if(d.a==="spend"||d.a==="in")form={kind:d.a,cat:"Food",amt:"",note:"",date:today()};
- else if(d.id){const e=all[d.id];form={id:d.id,kind:e.kind,cat:e.cat,amt:e.c/100,note:e.kind==="in"?title({...e}):e.note||"",date:e.date}}
+ if(d.a==="spend"||d.a==="in"){form={kind:d.a,cat:"Food",amt:"",note:"",job:"",date:today()};if(d.a==="in"&&jobs()[0]){pick(jobs()[0].name);form.cpf=jobs()[0].cpf!==false}}
+ else if(d.id){const e=all[d.id],n=e.kind==="in"?title(e):e.note||"";form={id:d.id,kind:e.kind,cat:e.cat,amt:(e.g||e.c)/100,note:n,job:jobNamed(n)?n:"",start:e.start,end:e.end,cpf:e.cpf,date:e.date}}
+ else if(d.job!==undefined){hold();if(d.job)pick(d.job),form.cpf=jobNamed(d.job).cpf!==false;else form={...form,job:"",note:"",cpf:false}}
+ else if(d.a==="jobnew"){hold();jf={i:-1}}
+ else if(d.a==="jobedit"){hold();jf={i:jobs().findIndex(j=>j.name===form.job)}}
+ else if(d.a==="jobback")jf=null;
+ else if(d.type){jf={...jf,type:d.type,name:$("jn").value}}
+ else if(d.a==="jobsave"){const old=jobs()[jf.i],name=$("jn").value.trim(),type=jf.type||old?.type||"hour",wd=+$("wd").value||0;
+  if(!name||!wd){toast("Enter the job name and pay");return}
+  if(jobs().some((j,i)=>i!==jf.i&&j.name===name)){toast("You already have that job");return}
+  const n={...old,name,type,wd,we:+$("we")?.value||wd,brk:+$("brk")?.value||0,after:+$("after")?.value||0,cpf:$("jcpf").checked},list=jobs().slice();
+  if(jf.i>=0)list[jf.i]=n;else list.push(n);all.config={...all.config,jobs:list};jf=null;pick(name);form.cpf=n.cpf;store("Job saved")}
+ else if(d.a==="jobdel"){if(b.textContent==="Delete job"){b.textContent="Tap again to delete";return}
+  all.config={...all.config,jobs:jobs().filter((_,i)=>i!==jf.i)};jf=null;form.job="";store("Job deleted")}
  else if(d.cat){hold();form.cat=d.cat}
- else if(d.name){hold();form.note=d.name;const last=records().filter(e=>e.kind==="in"&&title(e)===d.name).pop();if(!form.amt&&last)form.amt=last.c/100}
  else if(d.a==="back")form=null;
  else if(d.a==="history")history=true;
  else if(d.a==="home")history=false;
@@ -101,13 +155,15 @@ document.addEventListener("click",ev=>{
  else if(d.a==="save"){
   hold();const c=Math.round(form.amt*100);if(!(c>0)||!form.date){toast("Enter an amount and date");return}
   const id=form.id||"e"+Date.now();
-  all[id]={...all[id],kind:form.kind,c,cat:form.kind==="spend"?form.cat:"Pay",note:form.note.trim(),date:form.date};
+  all[id]={...all[id],kind:form.kind,c,cat:form.kind==="spend"?form.cat:"Pay",note:(form.job||form.note||"").trim(),date:form.date};
+  if(form.kind==="in")Object.assign(all[id],{g:c,cpf:!!form.cpf,start:form.start||"",end:form.end||""});
   month=form.date.slice(0,7);day=form.date;form=null;store("Saved")}
  else if(d.a==="del"){if(b.textContent==="Delete"){b.textContent="Tap again to delete";return}delete all[form.id];form=null;store("Deleted")}
  draw();scrollTo(0,0);
 });
 document.addEventListener("change",ev=>{const t=ev.target;
  if(t.id==="month"&&t.value){month=t.value;day=month===today().slice(0,7)?today():"";draw()}
+ if(form?.kind==="in"&&!jf&&["date","start","end"].includes(t.id)){hold();calc();$("amt").value=form.amt;return}
  if(t.id==="budget"){all["budget:"+month]={kind:"budget",c:Math.max(0,Math.round(t.value*100)||0)};store("Budget saved");draw()}});
 draw();
 </script></body></html>
