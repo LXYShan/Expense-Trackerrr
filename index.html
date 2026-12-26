@@ -30,7 +30,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const fmt=c=>"$"+(c/100).toFixed(2);
 const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
-let all={},month=today().slice(0,7),form=null,timer,day=today(),history=false,jf=null;
+let all={},month=today().slice(0,7),form=null,timer,day=today(),history=false,jf=null,tv=null,tf=false;
 try{all=JSON.parse(localStorage.getItem("spend"))||{}}catch(e){}
 navigator.storage?.persist?.();
 // Employee CPF (2026, age 55 and below), in cents. It is worked out per job per month.
@@ -61,7 +61,12 @@ function pick(name){
 }
 function toast(t){$("toast").textContent=t;$("toast").classList.add("show");clearTimeout(timer);timer=setTimeout(()=>$("toast").classList.remove("show"),2000)}
 function store(msg){try{localStorage.setItem("spend",JSON.stringify(all));toast(msg)}catch(e){toast("That didn’t save")}}
-const title=e=>e.kind==="spend"?(e.cat||"Other"):(e.note||e.sub||"Pay");
+const TRIP=["Flights","Accommodation","Food","Transport","Activities","Shopping","Other"];
+const trips=()=>all.config?.trips||[];
+const saveTrips=l=>{all.config={...all.config,trips:l}};
+const tripBudget=t=>t.budget??Object.values(t.plan||{}).reduce((s,v)=>s+v,0);
+const typeOf=e=>e.cat==="Trip"?e.sub:e.cat;
+const title=e=>e.kind==="spend"?((e.trip?"✈️ "+(trips().find(t=>t.id===e.trip)?.name||"Trip")+", ":"")+(typeOf(e)||"Other")):(e.note||e.sub||"Pay");
 
 function draw(){
  const field=(i,t,type,v)=>`<label for="${i}">${t}</label><input id="${i}" type="${type}" value="${esc(v)}" ${type==="number"?'inputmode="decimal" step="any"':""}>`;
@@ -91,13 +96,21 @@ function draw(){
   const names=[...new Set(records().filter(e=>e.kind==="in").map(title))].slice(-6);
   $("app").innerHTML=`<button data-a="back">‹ Back</button><h2>${f.id?"Edit":"Add"} ${pay?"money in":"expense"}</h2>
   <label for="amt">Amount ($)</label><input id="amt" type="number" inputmode="decimal" step="0.01" value="${esc(f.amt)}">
-  ${pay?"":`<div class="chips">${CATS.map(c=>`<button data-cat="${c}" class="${c===f.cat?"on":""}">${c}</button>`).join("")}</div>`}
+  ${pay?"":`<div class="chips">${(f.trip?TRIP:CATS).map(c=>`<button data-cat="${c}" class="${c===f.cat?"on":""}">${c}</button>`).join("")}</div>`}
   <label for="note">${pay?"From (job name)":"Note (optional)"}</label><input id="note" value="${esc(f.note)}">
   ${pay?`<div class="chips">${names.map(n=>`<button data-name="${esc(n)}">${esc(n)}</button>`).join("")}</div>`:""}
   <label for="date">${pay?"Date received":"Date"}</label><input id="date" type="date" value="${f.date}">
   <div class="two"><button class="big" data-a="save" style="grid-column:1/-1">Save</button></div>
   ${f.id?`<button data-a="del">Delete</button>`:""}`;
   return;
+ }
+ if(tv!==null){
+  const t=trips().find(x=>x.id===tv),of=id=>records().filter(e=>e.trip===id),add=l=>l.reduce((s,e)=>s+e.c,0),left=(b,u)=>!b?"":u>b?`<span class="out">${fmt(u-b)} over ${fmt(b)}</span>`:`${fmt(b-u)} left of ${fmt(b)}`;
+  if(tf){const x=t||{};$("app").innerHTML=`<button data-a="tripback">‹ Back</button><h2>${t?"Edit trip":"New trip"}</h2>`+field("tn","Where to","text",x.name||"")+field("t1","From","date",x.from||"")+field("t2","To","date",x.to||"")+field("tb","Budget ($, optional)","number",tripBudget(x)/100||"")+`<div class="two"><button class="big" data-a="tripsave" style="grid-column:1/-1">Save trip</button></div>`+(t?`<button data-a="tripdel">Delete trip</button><p>Its expenses stay in your history.</p>`:"");return}
+  if(!t){$("app").innerHTML=`<button data-a="home">‹ Back</button><h2>Trips</h2>`+trips().map(x=>`<button class="row" data-trip="${x.id}"><span>✈️ ${esc(x.name)}<small>${x.from} to ${x.to}</small></span><b>${fmt(add(of(x.id)))}</b></button>`).join("")+`<p><button class="big" data-a="tripnew">＋ New trip</button></p>`;return}
+  const l=of(t.id).reverse(),u=add(l);
+  $("app").innerHTML=`<button data-a="trips">‹ All trips</button><h2>${esc(t.name)}</h2><p>${t.from} to ${t.to}</p><div class="box">Trip spending<b style="display:block;font-size:1.8rem">${fmt(u)}</b>${left(tripBudget(t),u)}</div><div class="two"><button class="big" data-a="tripspend">＋ Expense</button><button data-a="tripedit">Edit trip</button></div>`
+  +TRIP.map(k=>[k,add(l.filter(e=>typeOf(e)===k))]).filter(x=>x[1]).map(([k,v])=>`<div class="row"><span>${k}</span><b>${fmt(v)}</b></div>`).join("")+`<h3>Expenses</h3>`+(l.map(row).join("")||"<p>Nothing yet.</p>");return;
  }
  if(history){
   const l=records().sort((a,b)=>b.date.localeCompare(a.date));let h=`<button data-a="home">‹ Back</button><h2>All history</h2>`,m="";
@@ -106,9 +119,9 @@ function draw(){
  }
  const every=records(),l=every.filter(e=>e.date.startsWith(month)),sum=(a,k)=>a.filter(e=>e.kind===k).reduce((s,e)=>s+e.c,0),spent=sum(l,"spend"),budget=budgetFor(month);
  const [y,m]=month.split("-").map(Number),days=new Date(y,m,0).getDate(),now=today();
- const key=i=>month+"-"+String(i).padStart(2,"0"),on=k=>l.filter(e=>e.date===k&&e.kind==="spend");
+ const key=i=>month+"-"+String(i).padStart(2,"0"),on=k=>l.filter(e=>e.date===k&&e.kind==="spend"),own=a=>a.filter(e=>!e.trip);
  // Bills come out of the budget first; what is left is shared over the remaining days.
- const bills=l.filter(e=>e.kind==="spend"&&e.cat==="Bills").reduce((s,e)=>s+e.c,0),daily=k=>on(k).filter(e=>e.cat!=="Bills").reduce((s,e)=>s+e.c,0);
+ const bills=l.filter(e=>e.kind==="spend"&&!e.trip&&e.cat==="Bills").reduce((s,e)=>s+e.c,0),daily=k=>own(on(k)).filter(e=>e.cat!=="Bills").reduce((s,e)=>s+e.c,0);
  const first=every.map(e=>e.date).sort()[0]||now;
  let used=0,cells="<span></span>".repeat(new Date(y,m-1,1).getDay()),limitToday=null;
  for(let i=1;i<=days;i++){const k=key(i),d=daily(k),total=sum(on(k),"spend"),limit=Math.max(0,(budget-bills-used)/(days-i+1));
@@ -120,8 +133,9 @@ function draw(){
  $("app").innerHTML=`<input id="month" type="month" aria-label="Month" value="${month}">
  <div class="two"><div class="box">Spent<b>${fmt(spent)}</b></div><div class="box">Money in<b class="in">${fmt(sum(l,"in"))}</b></div></div>
  <div class="two"><button class="big" data-a="spend">＋ Expense</button><button class="big" data-a="in">＋ Money in</button></div>
+ <p><button data-a="trips">✈️ Trips</button></p>
  <div class="box"><label for="budget" style="margin:0">Budget for this month ($)</label><input id="budget" type="number" inputmode="decimal" value="${budget?budget/100:""}" placeholder="e.g. 800">
- ${budget?`<p>${spent>budget?`<span class="out">${fmt(spent-budget)} over budget</span>`:`${fmt(budget-spent)} left`}${limitToday===null?"":limitToday<0?`<br><span class="out">${fmt(-limitToday)} over today’s limit</span>`:`<br>You can still spend <b style="display:inline;font-size:1rem">${fmt(Math.floor(limitToday))}</b> today`}</p>`:"<p>Set one to see green and red days.</p>"}</div>
+ ${budget?`<p>${sum(own(l),"spend")>budget?`<span class="out">${fmt(sum(own(l),"spend")-budget)} over budget</span>`:`${fmt(budget-sum(own(l),"spend"))} left`}${limitToday===null?"":limitToday<0?`<br><span class="out">${fmt(-limitToday)} over today’s limit</span>`:`<br>You can still spend <b style="display:inline;font-size:1rem">${fmt(Math.floor(limitToday))}</b> today`}</p>`:"<p>Set one to see green and red days.</p>"}</div>
  <div class="cal box">${["S","M","T","W","T","F","S"].map(x=>`<span>${x}</span>`).join("")}${cells}</div>
  ${day.startsWith(month)?`<h3>${day}</h3>`+(picked.map(row).join("")||"<p>Nothing on this day.</p>"):""}
  <h3>Last 6 months</h3><div class="box"><div class="graph">${six.map(x=>`<button data-month="${x.k}" aria-label="${x.k}: spent ${fmt(x.o)}, money in ${fmt(x.n)}"><em><i class="o" style="height:${x.o/max*110}px"></i><i style="height:${x.n/max*110}px"></i></em>${monthName(x.k,"short")}</button>`).join("")}</div><small><span class="out">■ Spent</span> <span class="in">■ Money in</span></small></div>
@@ -137,7 +151,7 @@ function hold(){for(const k of ["amt","note","date","start","end"])if($(k))form[
 document.addEventListener("click",ev=>{
  const b=ev.target.closest("button");if(!b)return;const d=b.dataset;
  if(d.a==="spend"||d.a==="in"){form={kind:d.a,cat:"Food",amt:"",note:"",job:"",date:today()};if(d.a==="in"&&jobs()[0]){pick(jobs()[0].name);form.cpf=jobs()[0].cpf!==false}}
- else if(d.id){const e=all[d.id],n=e.kind==="in"?title(e):e.note||"";form={id:d.id,kind:e.kind,cat:e.cat,amt:(e.g||e.c)/100,note:n,job:jobNamed(n)?n:"",start:e.start,end:e.end,cpf:e.cpf,date:e.date}}
+ else if(d.id){const e=all[d.id],n=e.kind==="in"?title(e):e.note||"";form={id:d.id,kind:e.kind,trip:e.trip||"",cat:typeOf(e),amt:(e.g||e.c)/100,note:n,job:jobNamed(n)?n:"",start:e.start,end:e.end,cpf:e.cpf,date:e.date}}
  else if(d.job!==undefined){hold();if(d.job)pick(d.job),form.cpf=jobNamed(d.job).cpf!==false;else form={...form,job:"",note:"",cpf:false}}
  else if(d.shift){hold();const x=shiftsOf(jobNamed(form.job))[+d.shift];form.start=x.start;form.end=x.end;calc()}
  else if(d.unshift){const j=jobs()[jf.i];saveJob({...j,shifts:shiftsOf(j).filter((_,i)=>i!==+d.unshift)});store("Shift removed")}
@@ -155,13 +169,26 @@ document.addEventListener("click",ev=>{
  else if(d.cat){hold();form.cat=d.cat}
  else if(d.a==="back")form=null;
  else if(d.a==="history")history=true;
- else if(d.a==="home")history=false;
+ else if(d.a==="home"){history=false;tv=null}
+ else if(d.a==="trips"){tv="";tf=false}
+ else if(d.trip){tv=d.trip;tf=false}
+ else if(d.a==="tripnew"){tv="";tf=true}
+ else if(d.a==="tripedit")tf=true;
+ else if(d.a==="tripback")tf=false;
+ else if(d.a==="tripspend")form={kind:"spend",trip:tv,cat:"Food",amt:"",note:"",job:"",date:today()};
+ else if(d.a==="tripsave"){const name=$("tn").value.trim(),from=$("t1").value,to=$("t2").value;if(!name||!from||!to||to<from){toast("Enter a place and both dates");return}
+  const old=trips().find(x=>x.id===tv),t={...old,id:old?.id||"t"+Date.now(),name,from,to,budget:Math.max(0,Math.round($("tb").value*100)||0)};
+  saveTrips(old?trips().map(x=>x.id===t.id?t:x):[...trips(),t]);tv=t.id;tf=false;store("Trip saved")}
+ else if(d.a==="tripdel"){if(b.textContent==="Delete trip"){b.textContent="Tap again to delete";return}
+  for(const k in all)if(all[k].trip===tv)all[k]={...all[k],trip:"",cat:typeOf(all[k]),sub:""};
+  saveTrips(trips().filter(x=>x.id!==tv));tv="";tf=false;store("Trip deleted")}
  else if(d.day){const y=scrollY;day=d.day;draw();scrollTo(0,y);return}
  else if(d.month){month=d.month;day=""}
  else if(d.a==="save"){
   hold();const c=Math.round(form.amt*100);if(!(c>0)||!form.date){toast("Enter an amount and date");return}
   const id=form.id||"e"+Date.now();
   all[id]={...all[id],kind:form.kind,c,cat:form.kind==="spend"?form.cat:"Pay",note:(form.job||form.note||"").trim(),date:form.date};
+  if(form.kind==="spend")Object.assign(all[id],{trip:form.trip||"",sub:form.trip?form.cat:""});
   if(form.kind==="in")Object.assign(all[id],{g:c,cpf:!!form.cpf,start:form.start||"",end:form.end||""});
   const j=jobNamed(form.job);
   if(j&&$("keep")?.checked&&form.start&&form.end){const l=shiftsOf(j);if(!l.some(x=>x.start===form.start&&x.end===form.end))saveJob({...j,shifts:[...l,{start:form.start,end:form.end}]})}
