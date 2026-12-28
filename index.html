@@ -51,9 +51,46 @@ function importData(data){
  all=next;store("Data imported")
 }
 // Turns lines such as "4 Dec BHC Chicken 11am-4pm ($70)" into shifts.
-function parseShifts(text){
- const lines=[];
+const TRIPDATE=/(\d{1,2})\s*([a-z]{3,})?\s*[-–—~]+\s*(\d{1,2})\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*(20\d\d)/i;
+const isTrip=t=>TRIPDATE.test(t)&&!t.includes("$");
+const MONTHS=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
+function parseTrips(text){
+ const found=[];let cur=null;
  for(const raw of text.split("\n")){const t=raw.trim();if(!t)continue;
+  if(isTrip(t)){const d=t.match(TRIPDATE),m2=MONTHS.indexOf(d[4].toLowerCase()),m1=d[2]?MONTHS.indexOf(d[2].slice(0,3).toLowerCase()):m2,iso=(y,m,day)=>y+"-"+String(m+1).padStart(2,"0")+"-"+day.padStart(2,"0");
+   const tag=t.slice(d.index+d[0].length).trim(),name=(t.slice(0,d.index).replace(/[\s\-–—:]+$/,"")+(tag?" "+tag:"")).replace(/[.,;]+$/,"");
+   cur={name,from:iso(m1>m2?+d[5]-1:+d[5],m1,d[1]),to:iso(+d[5],m2,d[3]),budget:0,items:[]};found.push(cur);continue}
+  if(/^\d{1,3}\s*[.)]\s*\d/.test(t)){cur=null;continue}
+  if(!cur)continue;
+  const b=t.match(/budget\D*?([\d,.]+)\s*(k)?/i);if(b){cur.budget=Math.round(+b[1].replace(/,/g,"")*(b[2]?1000:1)*100);continue}
+  const x=t.match(/^(.*?)\s*[-–—:~]\s*\$\s*([\d,]+(?:\.\d+)?)\s*(\(.*)?$/);
+  if(x&&!/^total/i.test(x[1]))cur.items.push({label:x[1],c:Math.round(+x[2].replace(/,/g,"")*100),extra:x[3]||""});
+ }
+ for(const tr of found){
+  // An "Accoms" line that is the sum of the lines under it is a subtotal, so it is left out.
+  for(let i=0;i<tr.items.length;i++){if(!/accom/i.test(tr.items[i].label))continue;let sum=0,n=i+1;while(n<tr.items.length&&sum<tr.items[i].c)sum+=tr.items[n++].c;
+   if(sum===tr.items[i].c&&n-i>2){tr.items.slice(i+1,n).forEach(x=>x.stay=true);tr.items.splice(i,1)}}
+  const old=trips().find(o=>o.from===tr.from&&o.to===tr.to);tr.old=old;
+  const used=new Set();
+  tr.items.forEach(x=>{const l=x.label.toLowerCase();
+   x.cat=x.stay||/hotel|air ?bnb|accom|hostel/.test(l)?"Accommodation":/flight/.test(l)?"Flights":/grab|taxi|train|bus|transport/.test(l)?"Transport":/food|meal|dinner|lunch/.test(l)?"Food":/show|concert|escape|ticket|tour/.test(l)?"Activities":/shop/.test(l)?"Shopping":"Other";
+   const hit=old&&Object.entries(all).find(([k,e])=>e.trip===old.id&&e.c===x.c&&!used.has(k));if(hit){used.add(hit[0]);x.dup=true}});
+ }
+ return found;
+}
+function addTrips(found){
+ let list=trips().slice(),n=0;
+ found.forEach((tr,i)=>{const id=tr.old?.id||"t"+Date.now()+"-"+i,t={...tr.old,id,name:tr.old?.name||tr.name,from:tr.from,to:tr.to,budget:tr.budget||(tr.old?tripBudget(tr.old):0)};
+  list=tr.old?list.map(o=>o.id===id?t:o):[...list,t];
+  tr.items.filter(x=>!x.dup).forEach((x,j)=>{all["e"+id+"-"+Date.now()+"-"+j]={kind:"spend",c:x.c,cat:x.cat,sub:x.cat,trip:id,note:(x.label+" "+x.extra).trim(),date:tr.from};n++})});
+ saveTrips(list);return n;
+}
+function parseShifts(text){
+ const lines=[];let inTrip=false;
+ for(const raw of text.split("\n")){const t=raw.trim();if(!t)continue;
+  if(isTrip(t)){inTrip=true;continue}
+  if(/^\d{1,3}\s*[.)]\s*\d/.test(t))inTrip=false;
+  if(inTrip)continue;
   if(/^(\d{1,3}\s*[.,)]\s*)?\d{1,2}\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i.test(t))lines.push(t);else if(lines.length)lines[lines.length-1]+=" "+t}
  const clock=(h,m,ap)=>String((+h%12)+(ap.toLowerCase()==="pm"?12:0)).padStart(2,"0")+":"+(m||"00");
  return lines.map(line=>{
@@ -170,13 +207,14 @@ function draw(){
   +TRIP.map(k=>[k,add(l.filter(e=>typeOf(e)===k))]).filter(x=>x[1]).map(([k,v])=>`<div class="row"><span>${k}</span><b>${fmt(v)}</b></div>`).join("")+`<h3>Expenses</h3>`+(l.map(row).join("")||"<p>Nothing yet.</p>");return;
  }
  if(imp){
-  const found=parseShifts(imp.text),ok=found.filter(x=>x.entry&&!x.dup);
-  $("app").innerHTML=`<button data-a="impback">‹ Back</button><h2>Add shifts</h2>
+  const found=parseShifts(imp.text),ok=found.filter(x=>x.entry&&!x.dup),tr=parseTrips(imp.text),newItems=tr.flatMap(t=>t.items.filter(x=>!x.dup)).length,newTrips=tr.filter(t=>!t.old).length;
+  $("app").innerHTML=`<button data-a="impback">‹ Back</button><h2>Add shifts or trips</h2>
   <label for="shots">Choose screenshots</label><input id="shots" type="file" accept="image/*" multiple>${imp.busy?"<p><b>Reading… this can take a minute.</b></p>":""}
   <label for="text">Text found (fix any mistakes here, or paste your list)</label><textarea id="text" rows="8">${esc(imp.text)}</textarea>
   <p><button data-a="check">Check the list</button></p>
   ${found.map(x=>!x.entry?`<p class="out">Couldn’t read: ${esc(x.line)}</p>`:`<div class="row"><span>${esc(x.entry.note)}<small>${x.entry.date} ${x.entry.start}-${x.entry.end}${x.dup?", already added":""}${x.entry.c?"":", no pay found"}</small></span><b>${fmt(x.entry.c)}</b></div>`).join("")}
-  ${ok.length?`<button class="big" data-a="impadd">Add ${ok.length} shifts</button>`:""}`;
+  ${tr.map(t=>`<h3>✈️ ${esc(t.name)}</h3><p>${t.from} to ${t.to}${t.budget?", budget "+fmt(t.budget):""}${t.old?", already added":""}</p>`+t.items.map(x=>`<div class="row"><span>${esc(x.label)}<small>${x.cat}${x.dup?", already added":""}</small></span><b>${fmt(x.c)}</b></div>`).join("")).join("")}
+  ${ok.length||newItems||newTrips?`<button class="big" data-a="impadd">Add ${ok.length} shifts, ${tr.length} trips</button>`:""}`;
   return;
  }
  if(history){
@@ -201,14 +239,15 @@ function draw(){
  <div class="two"><div class="box">Spent<b>${fmt(spent)}</b></div><div class="box">Money in<b class="in">${fmt(sum(l,"in"))}</b></div></div>
  <div class="two"><button class="big" data-a="spend">＋ Expense</button><button class="big" data-a="in">＋ Money in</button></div>
  <p><button data-a="trips">✈️ Trips</button></p>
- <p><button data-a="imp">📷 Add shifts from a screenshot</button></p>
+ <p><button data-a="imp">📷 Add shifts or trips from a screenshot</button></p>
  <div class="box"><label for="budget" style="margin:0">Budget for this month ($)</label><input id="budget" type="number" inputmode="decimal" value="${budget?budget/100:""}" placeholder="e.g. 800">
  ${budget?`<p>${sum(own(l),"spend")>budget?`<span class="out">${fmt(sum(own(l),"spend")-budget)} over budget</span>`:`${fmt(budget-sum(own(l),"spend"))} left`}${limitToday===null?"":limitToday<0?`<br><span class="out">${fmt(-limitToday)} over today’s limit</span>`:`<br>You can still spend <b style="display:inline;font-size:1rem">${fmt(Math.floor(limitToday))}</b> today`}</p>`:"<p>Set one to see green and red days.</p>"}</div>
  <div class="cal box">${["S","M","T","W","T","F","S"].map(x=>`<span>${x}</span>`).join("")}${cells}</div>
  ${day.startsWith(month)?`<h3>${day}</h3>`+(picked.map(row).join("")||"<p>Nothing on this day.</p>"):""}
  <h3>Last 6 months</h3><div class="box"><div class="graph">${six.map(x=>`<button data-month="${x.k}" aria-label="${x.k}: spent ${fmt(x.o)}, money in ${fmt(x.n)}"><em><i class="o" style="height:${x.o/max*110}px"></i><i style="height:${x.n/max*110}px"></i></em>${monthName(x.k,"short")}</button>`).join("")}</div><small><span class="out">■ Spent</span> <span class="in">■ Money in</span></small></div>
  <p><button data-a="history">See all history</button></p>
- ${pending?`<div class="box"><p>Replace your current records and trips with this file? Saved jobs and budgets stay.</p><div class="two"><button class="big" data-a="importyes">Replace</button><button data-a="importno">Cancel</button></div></div>`:`<label for="file">Import a data file</label><input id="file" type="file" accept=".json,application/json">`}`;
+ ${pending?`<div class="box"><p>Replace your current records and trips with this file? Saved jobs and budgets stay.</p><div class="two"><button class="big" data-a="importyes">Replace</button><button data-a="importno">Cancel</button></div></div>`:`<label for="file">Import a data file</label><input id="file" type="file" accept=".json,application/json">`}
+ <p><button data-a="clear">Clear all records and trips</button></p>`;
 }
 const monthName=(k,f)=>new Date(k+"-02").toLocaleDateString("en-SG",{month:f});
 const row=e=>`<button class="row" data-id="${e.id}"><span>${esc(title(e))}<small>${e.date} ${e.kind==="spend"?esc(e.note):""}</small></span><b class="${e.kind==="in"?"in":""}">${e.kind==="in"?"+":"−"}${fmt(e.c)}</b></button>`;
@@ -240,8 +279,12 @@ document.addEventListener("click",ev=>{
  else if(d.a==="imp")imp={text:""};
  else if(d.a==="impback")imp=null;
  else if(d.a==="check")imp.text=$("text").value;
- else if(d.a==="impadd"){const add=parseShifts(imp.text).filter(x=>x.entry&&!x.dup);if($("text").value!==imp.text){imp.text=$("text").value;toast("List updated. Check it, then add.")}
-  else{add.forEach((x,i)=>all["e"+Date.now()+"-"+i]=x.entry);month=add[0].entry.date.slice(0,7);day=add[0].entry.date;imp=null;store(add.length+" shifts added")}}
+ else if(d.a==="impadd"){if($("text").value!==imp.text){imp.text=$("text").value;toast("List updated. Check it, then add.")}
+  else{const add=parseShifts(imp.text).filter(x=>x.entry&&!x.dup),n=addTrips(parseTrips(imp.text));add.forEach((x,i)=>all["e"+Date.now()+"-"+i]=x.entry);
+   if(add[0]){month=add[0].entry.date.slice(0,7);day=add[0].entry.date}imp=null;store("Added "+add.length+" shifts, "+n+" trip expenses")}}
+ else if(d.a==="clear"){if(b.textContent!=="Tap again to clear everything"){b.textContent="Tap again to clear everything";return}
+  const next={config:{...all.config,trips:[],presets:[]}};for(const k in all)if(k.startsWith("budget:"))next[k]=all[k];all=next;
+  try{localStorage.removeItem("spend-before-import")}catch(e){}store("All records cleared")}
  else if(d.a==="importyes"){importData(pending);pending=null;month=today().slice(0,7);day=today()}
  else if(d.a==="importno")pending=null;
  else if(d.a==="history")history=true;
