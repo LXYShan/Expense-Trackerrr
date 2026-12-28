@@ -8,7 +8,7 @@ const empty = () => !Object.values(all).some(e => e?.kind) && !all.config?.jobs?
 
 window.cloudHtml = () => {
   const box = body => `<div class="box"><b style="font-size:1rem">Cloud save</b>${body}</div>`;
-  if (!CONFIG) return box("<p>Not set up yet. Your records are saved on this device only.</p>");
+  if (!CONFIG) return "";
   if (!api) return box(`<p>${status || "Connecting…"}</p>`);
   if (!user) return box(`<p>Sign in so your records are also saved online.</p>${status ? `<p class="out">${status}</p>` : ""}<button class="big" data-cloud="in">Sign in with Google</button>`);
   if (ask) return box(`<p>This device and your account have different records. Which should be kept? The other is replaced.</p><div class="two"><button data-cloud="pull">Use online</button><button data-cloud="push">Use this device</button></div>`);
