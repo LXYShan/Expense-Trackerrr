@@ -23,6 +23,7 @@ label{display:block;margin-top:12px;color:#77719b;font-size:.9rem}
 .cal .green{background:#cfecd2}.cal .red{background:#f8cdd8}.cal .sel{border-color:#6c5fc7}
 .graph{display:flex;align-items:flex-end;gap:4px}.graph button{flex:1;min-width:0;border:0;padding:4px 0;font-size:.8rem}.graph em{display:flex;justify-content:center;align-items:flex-end;gap:3px;height:112px}.graph i{width:10px;border-radius:5px;background:#7bbf80}.graph i.o{background:#e8849f}
 .job{display:flex;justify-content:space-between;gap:10px;margin-top:8px}.job b{display:inline;font-size:1rem}.job small{color:#77719b}.job.cpf{margin-top:0;font-size:.85rem;color:#77719b}
+.cal .head{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;text-align:left}.cal .head button{width:44px;height:40px;margin-left:6px;font-size:1.3rem;padding:0}
 </style></head><body>
 <main id="app"></main><div id="toast" role="status"></div>
 <script>
@@ -242,7 +243,8 @@ function draw(){
   cells+=`<button data-day="${k}" class="${cls} ${k===day?"sel":""}">${i}<small>${total?Math.round(total/100):""}</small></button>`;used+=d}
  const six=[5,4,3,2,1,0].map(n=>{const k=new Date(Date.UTC(y,m-1-n,1)).toISOString().slice(0,7),a=every.filter(e=>e.date.startsWith(k));return {k,o:sum(a,"spend"),n:sum(a,"in")}}),max=Math.max(1,...six.flatMap(x=>[x.o,x.n]));
  const picked=day.startsWith(month)?l.filter(e=>e.date===day):[];
- $("app").innerHTML=`<input id="month" type="month" aria-label="Month" value="${month}">
+ $("app").innerHTML=`<div class="box"><label for="quick" style="margin:0">Quick expense for today: type the amount, tap the type</label><input id="quick" type="number" inputmode="decimal" step="0.01" placeholder="0.00"><div class="chips">${CATS.map(c=>`<button data-quick="${c}">${c}</button>`).join("")}</div></div>
+ <h2>${monthName(month,"long")} ${y}</h2>
  <div class="two"><div class="box">Spent<b>${fmt(spent)}</b></div><div class="box">Money in<b class="in">${fmt(sum(l,"in"))}</b></div></div>
  ${byJob(l)}
  <div class="two"><button class="big" data-a="spend">＋ Expense</button><button class="big" data-a="in">＋ Money in</button></div>
@@ -250,7 +252,7 @@ function draw(){
  <p><button data-a="imp">📷 Add shifts or trips from a screenshot</button></p>
  <div class="box"><label for="budget" style="margin:0">Budget for this month ($)</label><input id="budget" type="number" inputmode="decimal" value="${budget?budget/100:""}" placeholder="e.g. 800">
  ${budget?`<p>${sum(own(l),"spend")>budget?`<span class="out">${fmt(sum(own(l),"spend")-budget)} over budget</span>`:`${fmt(budget-sum(own(l),"spend"))} left`}${limitToday===null?"":limitToday<0?`<br><span class="out">${fmt(-limitToday)} over today’s limit</span>`:`<br>You can still spend <b style="display:inline;font-size:1rem">${fmt(Math.floor(limitToday))}</b> today`}</p>`:"<p>Set one to see green and red days.</p>"}</div>
- <div class="cal box">${["S","M","T","W","T","F","S"].map(x=>`<span>${x}</span>`).join("")}${cells}</div>
+ <div class="cal box"><div class="head"><b>${monthName(month,"long")} ${y}</b><div><button data-step="-1" aria-label="Previous month">‹</button><button data-step="1" aria-label="Next month">›</button></div></div>${["S","M","T","W","T","F","S"].map(x=>`<span>${x}</span>`).join("")}${cells}</div>
  ${day.startsWith(month)?`<h3>${day}</h3>`+(picked.map(row).join("")||"<p>Nothing on this day.</p>"):""}
  <h3>Last 6 months</h3><div class="box"><div class="graph">${six.map(x=>`<button data-month="${x.k}" aria-label="${x.k}: spent ${fmt(x.o)}, money in ${fmt(x.n)}"><em><i class="o" style="height:${x.o/max*110}px"></i><i style="height:${x.n/max*110}px"></i></em>${monthName(x.k,"short")}</button>`).join("")}</div><small><span class="out">■ Spent</span> <span class="in">■ Money in</span></small></div>
  <p><button data-a="history">See all history</button></p>
@@ -284,6 +286,9 @@ document.addEventListener("click",ev=>{
   all.config={...all.config,jobs:jobs().filter((_,i)=>i!==jf.i)};jf=null;form.job="";store("Job deleted")}
  else if(d.cat){hold();form.cat=d.cat}
  else if(d.a==="back")form=null;
+ else if(d.step){const [y,m]=month.split("-").map(Number),top=scrollY;month=new Date(Date.UTC(y,m-1+ +d.step,1)).toISOString().slice(0,7);day=month===today().slice(0,7)?today():"";draw();scrollTo(0,top);return}
+ else if(d.quick){const c=Math.round($("quick").value*100);if(!(c>0)){toast("Type the amount first");$("quick").focus();return}
+  all["e"+Date.now()]={kind:"spend",c,cat:d.quick,note:"",date:today()};month=today().slice(0,7);day=today();store("Saved "+fmt(c)+" for "+d.quick)}
  else if(d.a==="imp")imp={text:""};
  else if(d.a==="impback")imp=null;
  else if(d.a==="check")imp.text=$("text").value;
