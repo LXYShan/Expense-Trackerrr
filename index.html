@@ -22,6 +22,7 @@ label{display:block;margin-top:12px;color:#77719b;font-size:.9rem}
 .cal button{padding:4px 0;border:2px solid transparent;border-radius:10px;font-size:.9rem;background:#f3f1fb}.cal small{display:block;height:1.2em;font-size:.7rem;font-weight:700}
 .cal .green{background:#cfecd2}.cal .red{background:#f8cdd8}.cal .sel{border-color:#6c5fc7}
 .graph{display:flex;align-items:flex-end;gap:4px}.graph button{flex:1;min-width:0;border:0;padding:4px 0;font-size:.8rem}.graph em{display:flex;justify-content:center;align-items:flex-end;gap:3px;height:112px}.graph i{width:10px;border-radius:5px;background:#7bbf80}.graph i.o{background:#e8849f}
+.job{display:flex;justify-content:space-between;gap:10px;margin-top:8px}.job b{display:inline;font-size:1rem}.job small{color:#77719b}.job.cpf{margin-top:0;font-size:.85rem;color:#77719b}
 </style></head><body>
 <main id="app"></main><div id="toast" role="status"></div>
 <script>
@@ -127,6 +128,12 @@ async function readImages(files){
  }
  await worker.terminate();return text;
 }
+// Money in for one month, job by job: what was earned, then what is left after CPF.
+function byJob(list){
+ const g={};list.filter(e=>e.kind==="in").forEach(e=>{const n=title(e),k=n.toLowerCase(),x=g[k]||={n,gross:0,net:0,count:0};x.gross+=e.g||e.c;x.net+=e.c;x.count++});
+ const all=Object.values(g).sort((a,b)=>b.gross-a.gross);if(!all.length)return "";
+ return `<div class="box"><b style="font-size:1rem">Money in by job</b>`+all.map(x=>`<div class="job"><span>${esc(x.n)} <small>(${x.count})</small></span><b>${fmt(x.gross)}</b></div>${x.net<x.gross?`<div class="job cpf"><span>After CPF (−${fmt(x.gross-x.net)})</span><b class="in">${fmt(x.net)}</b></div>`:""}`).join("")+`</div>`;
+}
 function records(){
  const done={};
  return Object.entries(all).filter(([,e])=>e.kind==="spend"||e.kind==="in").map(([id,e])=>({id,...e})).sort((a,b)=>a.date.localeCompare(b.date)).map(e=>{
@@ -219,7 +226,7 @@ function draw(){
  }
  if(history){
   const l=records().sort((a,b)=>b.date.localeCompare(a.date));let h=`<button data-a="home">‹ Back</button><h2>All history</h2>`,m="";
-  l.forEach(e=>{const k=e.date.slice(0,7);if(k!==m){m=k;h+=`<h3>${monthName(k,"long")} ${k.slice(0,4)}</h3>`}h+=row(e)});
+  l.forEach(e=>{const k=e.date.slice(0,7);if(k!==m){m=k;h+=`<h3>${monthName(k,"long")} ${k.slice(0,4)}</h3>`+byJob(l.filter(x=>x.date.startsWith(k)))+"<p></p>"}h+=row(e)});
   $("app").innerHTML=h+(l.length?"":"<p>No records yet.</p>");return;
  }
  const every=records(),l=every.filter(e=>e.date.startsWith(month)),sum=(a,k)=>a.filter(e=>e.kind===k).reduce((s,e)=>s+e.c,0),spent=sum(l,"spend"),budget=budgetFor(month);
@@ -237,6 +244,7 @@ function draw(){
  const picked=day.startsWith(month)?l.filter(e=>e.date===day):[];
  $("app").innerHTML=`<input id="month" type="month" aria-label="Month" value="${month}">
  <div class="two"><div class="box">Spent<b>${fmt(spent)}</b></div><div class="box">Money in<b class="in">${fmt(sum(l,"in"))}</b></div></div>
+ ${byJob(l)}
  <div class="two"><button class="big" data-a="spend">＋ Expense</button><button class="big" data-a="in">＋ Money in</button></div>
  <p><button data-a="trips">✈️ Trips</button></p>
  <p><button data-a="imp">📷 Add shifts or trips from a screenshot</button></p>
@@ -250,7 +258,7 @@ function draw(){
  <p><button data-a="clear">Clear all records and trips</button></p>`;
 }
 const monthName=(k,f)=>new Date(k+"-02").toLocaleDateString("en-SG",{month:f});
-const row=e=>`<button class="row" data-id="${e.id}"><span>${esc(title(e))}<small>${e.date} ${e.kind==="spend"?esc(e.note):""}</small></span><b class="${e.kind==="in"?"in":""}">${e.kind==="in"?"+":"−"}${fmt(e.c)}</b></button>`;
+const row=e=>`<button class="row" data-id="${e.id}"><span>${esc(title(e))}<small>${e.date} ${e.kind==="spend"?esc(e.note):""}</small></span><b class="${e.kind==="in"?"in":""}">${e.kind==="in"?"+":"−"}${fmt(e.g||e.c)}</b></button>`;
 // A month without its own budget uses the latest earlier one.
 function budgetFor(m){const k=Object.keys(all).filter(k=>k.startsWith("budget:")&&k.slice(7)<=m).sort().pop();return k?all[k].c:0}
 // keep typed values when redrawing the form
