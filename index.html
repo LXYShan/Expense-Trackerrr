@@ -25,6 +25,7 @@ label{display:block;margin-top:12px;color:#77719b;font-size:.9rem}
 .job{display:flex;justify-content:space-between;gap:10px;margin-top:8px}.job b{display:inline;font-size:1rem}.job small{color:#77719b}.job.cpf{margin-top:0;font-size:.85rem;color:#77719b}
 .cal .head{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;text-align:left}.cal .head button{width:44px;height:40px;margin-left:6px;font-size:1.3rem;padding:0}
 .cats>b{font-size:1rem}.bar{height:8px;border-radius:99px;background:#f3f1fb;margin-top:4px}.bar i{display:block;height:100%;border-radius:99px;background:#6c5fc7}
+.pick{position:relative;text-align:center;background:#fff;border:1px solid #e4e0f5;border-radius:14px;padding:12px;color:#2b2650;font-size:1rem}.pick input{position:absolute;inset:0;opacity:0}.pick:focus-within{outline:2px solid #6c5fc7}
 </style></head><body>
 <main id="app"></main><div id="toast" role="status"></div>
 <script>
@@ -40,18 +41,17 @@ navigator.storage?.persist?.();
 const cpfOn=w=>w<=50000?0:Math.floor((w<=75000?0.6*(w-50000):0.2*Math.min(w,800000))/100+1e-9)*100;
 // Singapore public holidays (MOM). Add each new year's dates here.
 const PH=["2026-12-25","2027-01-01","2027-02-06","2027-02-07","2027-02-08","2027-03-10","2027-03-26","2027-05-01","2027-05-17","2027-05-20","2027-08-09","2027-10-28","2027-12-25"];
-// Replaces records and trips with those in a data file. Saved jobs and budgets are kept.
-function importData(data){
- try{localStorage.setItem("spend-before-import",JSON.stringify(all))}catch(e){toast("Not enough storage to import");return}
- const next={},list=jobs().slice(),names={};
- for(const k in all)if(k.startsWith("budget:"))next[k]=all[k];
- for(const n of data.config?.jobs||[]){const i=list.findIndex(o=>o.name.toLowerCase()===n.name.toLowerCase()||/bhc/i.test(o.name)&&/bhc/i.test(n.name));
-  if(i<0){list.push(n);continue}
-  const had=shiftsOf(list[i]),more=(n.shifts||[]).filter(t=>!had.some(h=>h.start===t.start&&h.end===t.end));
-  names[n.name]=list[i].name;list[i]={...list[i],...n,name:list[i].name,cpf:list[i].cpf,shifts:[...had,...more]}}
- for(const [k,e] of Object.entries(data))if(e.kind==="spend"||e.kind==="in"||e.kind==="budget")next[k]=names[e.note]&&e.kind==="in"?{...e,note:names[e.note]}:e;
- next.config={...all.config,jobs:list,trips:data.config?.trips||[],presets:[]};
- all=next;store("Data imported")
+// A backup holds everything. It is a .txt file because phones will not share .json files.
+function backup(share){
+ const name="spending-backup-"+today()+".txt",file=new File([JSON.stringify({...all,backup:true})],name,{type:"text/plain"});
+ const download=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)};
+ if(share&&navigator.canShare?.({files:[file]}))navigator.share({files:[file],title:name}).catch(e=>{if(e.name!=="AbortError")toast("Sharing failed. Use Save to device")});
+ else{download();if(share)toast("Sharing isn’t available, so it was downloaded")}
+}
+// Puts back everything from a backup file.
+function importData({backup,...data}){
+ try{localStorage.setItem("spend-before-import",JSON.stringify(all))}catch(e){toast("Not enough storage to restore");return}
+ all=data;store("Backup restored")
 }
 // Turns lines such as "4 Dec BHC Chicken 11am-4pm ($70)" into shifts.
 const TRIPDATE=/(\d{1,2})\s*([a-z]{3,})?\s*[-–—~]+\s*(\d{1,2})\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*(20\d\d)/i;
@@ -265,7 +265,8 @@ function draw(){
  ${day.startsWith(month)?`<h3>${day}</h3>`+(picked.map(row).join("")||"<p>Nothing on this day.</p>"):""}
  <h3>Last 6 months</h3><div class="box"><div class="graph">${six.map(x=>`<button data-month="${x.k}" aria-label="${x.k}: spent ${fmt(x.o)}, money in ${fmt(x.n)}"><em><i class="o" style="height:${x.o/max*110}px"></i><i style="height:${x.n/max*110}px"></i></em>${monthName(x.k,"short")}</button>`).join("")}</div><small><span class="out">■ Spent</span> <span class="in">■ Money in</span></small></div>
  <p><button data-a="history">See all history</button></p>
- ${pending?`<div class="box"><p>Replace your current records and trips with this file? Saved jobs and budgets stay.</p><div class="two"><button class="big" data-a="importyes">Replace</button><button data-a="importno">Cancel</button></div></div>`:`<label for="file">Import a data file</label><input id="file" type="file" accept=".json,application/json">`}
+ <div class="box"><b style="font-size:1rem">Back up my data</b><div class="two"><button class="big" data-a="share">Send (Gmail, Drive)</button><button data-a="save">Save to device</button></div></div>
+ ${pending?`<div class="box"><p>Replace everything here (records, trips, jobs and budgets) with this backup?</p><div class="two"><button class="big" data-a="importyes">Replace</button><button data-a="importno">Cancel</button></div></div>`:`<label class="pick">Restore a backup<input id="file" type="file" accept=".txt,text/plain"></label>`}
  <p><button data-a="clear">Clear all records and trips</button></p>`;
 }
 const monthName=(k,f)=>new Date(k+"-02").toLocaleDateString("en-SG",{month:f});
@@ -307,6 +308,7 @@ document.addEventListener("click",ev=>{
  else if(d.a==="clear"){if(b.textContent!=="Tap again to clear everything"){b.textContent="Tap again to clear everything";return}
   const next={config:{...all.config,trips:[],presets:[]}};for(const k in all)if(k.startsWith("budget:"))next[k]=all[k];all=next;
   try{localStorage.removeItem("spend-before-import")}catch(e){}store("All records cleared")}
+ else if(d.a==="share"||d.a==="save"){backup(d.a==="share");return}
  else if(d.a==="importyes"){importData(pending);pending=null;month=today().slice(0,7);day=today()}
  else if(d.a==="importno")pending=null;
  else if(d.a==="history")history=true;
@@ -342,7 +344,7 @@ document.addEventListener("change",ev=>{const t=ev.target;
  if(form?.kind==="in"&&!jf&&["date","start","end"].includes(t.id)){hold();calc();$("amt").value=form.amt;return}
  if(t.id==="shots"&&t.files.length){const files=[...t.files],mine=imp;mine.busy=true;draw();
   readImages(files).then(x=>{mine.text=x}).catch(()=>toast("Couldn’t read that. Paste the text instead.")).finally(()=>{mine.busy=false;if(imp===mine)draw()});return}
- if(t.id==="file"){t.files[0]?.text().then(x=>{const data=JSON.parse(x);if(!Object.values(data).some(e=>e?.kind==="spend"||e?.kind==="in"))throw 0;pending=data;const y=scrollY;draw();scrollTo(0,y)}).catch(()=>toast("That isn’t a data file"));return}
+ if(t.id==="file"){t.files[0]?.text().then(x=>{const data=JSON.parse(x);if(!data.backup)throw 0;pending=data;const y=scrollY;draw();scrollTo(0,y)}).catch(()=>toast("That isn’t a backup file"));return}
  if(t.id==="budget"){all["budget:"+month]={kind:"budget",c:Math.max(0,Math.round(t.value*100)||0)};store("Budget saved");draw()}});
 draw();
 </script></body></html>
