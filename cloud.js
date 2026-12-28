@@ -1,6 +1,13 @@
 // Sign in with Google and keep a copy of everything in your own Firebase database.
 // Paste the config from Firebase (Project settings > Your apps) in place of null.
-const CONFIG = null;
+const CONFIG = {
+  apiKey: "AIzaSyA93v5SqcC6Sn4aq1ZSu9uYJ5TodS6sdOU",
+  authDomain: "spending-tracker-cbc29.firebaseapp.com",
+  projectId: "spending-tracker-cbc29",
+  storageBucket: "spending-tracker-cbc29.firebasestorage.app",
+  messagingSenderId: "475642392075",
+  appId: "1:475642392075:web:ba3b237177a9484543a10e"
+};
 
 let user = null, api = null, status = "", ask = null;
 const get = k => +localStorage.getItem(k) || 0;
