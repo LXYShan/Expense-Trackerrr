@@ -7,7 +7,7 @@
 *{box-sizing:border-box}
 body{margin:0;background:#f3f1fb;color:#2b2650;font:17px/1.4 system-ui,sans-serif;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
 main{max-width:30rem;margin:auto;padding:16px}
-input,button{font:inherit;color:inherit;border:1px solid #e4e0f5;border-radius:14px;background:#fff;padding:12px;width:100%}
+input,button,textarea{font:inherit;color:inherit;border:1px solid #e4e0f5;border-radius:14px;background:#fff;padding:12px;width:100%}
 label{display:block;margin-top:12px;color:#77719b;font-size:.9rem}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
 .box{background:#fff;border-radius:18px;padding:14px}.box b{display:block;font-size:1.5rem}
@@ -30,22 +30,78 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const fmt=c=>"$"+(c/100).toFixed(2);
 const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
-let all={},month=today().slice(0,7),form=null,timer,day=today(),history=false,jf=null,tv=null,tf=false;
+let all={},month=today().slice(0,7),form=null,timer,day=today(),history=false,jf=null,tv=null,tf=false,pending=null,imp=null;
 try{all=JSON.parse(localStorage.getItem("spend"))||{}}catch(e){}
 navigator.storage?.persist?.();
 // Employee CPF (2026, age 55 and below), in cents. It is worked out per job per month.
 const cpfOn=w=>w<=50000?0:Math.floor((w<=75000?0.6*(w-50000):0.2*Math.min(w,800000))/100+1e-9)*100;
+// Singapore public holidays (MOM). Add each new year's dates here.
+const PH=["2026-12-25","2027-01-01","2027-02-06","2027-02-07","2027-02-08","2027-03-10","2027-03-26","2027-05-01","2027-05-17","2027-05-20","2027-08-09","2027-10-28","2027-12-25"];
+// Replaces records and trips with those in a data file. Saved jobs and budgets are kept.
+function importData(data){
+ try{localStorage.setItem("spend-before-import",JSON.stringify(all))}catch(e){toast("Not enough storage to import");return}
+ const next={},list=jobs().slice(),names={};
+ for(const k in all)if(k.startsWith("budget:"))next[k]=all[k];
+ for(const n of data.config?.jobs||[]){const i=list.findIndex(o=>o.name.toLowerCase()===n.name.toLowerCase()||/bhc/i.test(o.name)&&/bhc/i.test(n.name));
+  if(i<0){list.push(n);continue}
+  const had=shiftsOf(list[i]),more=(n.shifts||[]).filter(t=>!had.some(h=>h.start===t.start&&h.end===t.end));
+  names[n.name]=list[i].name;list[i]={...list[i],...n,name:list[i].name,cpf:list[i].cpf,shifts:[...had,...more]}}
+ for(const [k,e] of Object.entries(data))if(e.kind==="spend"||e.kind==="in"||e.kind==="budget")next[k]=names[e.note]&&e.kind==="in"?{...e,note:names[e.note]}:e;
+ next.config={...all.config,jobs:list,trips:data.config?.trips||[],presets:[]};
+ all=next;store("Data imported")
+}
+// Turns lines such as "4 Dec BHC Chicken 11am-4pm ($70)" into shifts.
+function parseShifts(text){
+ const lines=[];
+ for(const raw of text.split("\n")){const t=raw.trim();if(!t)continue;
+  if(/^(\d{1,3}\s*[.,)]\s*)?\d{1,2}\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i.test(t))lines.push(t);else if(lines.length)lines[lines.length-1]+=" "+t}
+ const clock=(h,m,ap)=>String((+h%12)+(ap.toLowerCase()==="pm"?12:0)).padStart(2,"0")+":"+(m||"00");
+ return lines.map(line=>{
+  const d=line.match(/(\d{1,2})\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*(20\d\d)?/i),t=line.match(/(\d{1,2})(?:[.:](\d\d))?\s*(am|pm)\s*[-–—~]+\s*(\d{1,2})(?:[.:](\d\d))?\s*(am|pm)/i);
+  if(!d||!t)return {line};
+  const mo=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"].indexOf(d[2].toLowerCase()),now=new Date(),y0=now.getFullYear();
+  // With no year written, use the one that puts the date closest to today.
+  const year=d[3]?+d[3]:[y0-1,y0,y0+1].sort((a,b)=>Math.abs(new Date(a,mo,+d[1])-now)-Math.abs(new Date(b,mo,+d[1])-now))[0];
+  const date=year+"-"+String(mo+1).padStart(2,"0")+"-"+d[1].padStart(2,"0");
+  let start=clock(t[1],t[2],t[3]),end=clock(t[4],t[5],t[6]);
+  if(start>end&&t[3].toLowerCase()==="pm"&&t[6].toLowerCase()==="pm")start=clock(t[1],t[2],"am");
+  const name=line.slice(d.index+d[0].length,t.index).trim(),rest=line.slice(t.index+t[0].length);
+  const flat=x=>x.toLowerCase().replace(/[^a-z0-9 ]/g,""),j=jobs().find(j=>flat(name).split(" ")[0]===flat(j.name).split(" ")[0]);
+  const paid=rest.match(/[$]\s*(\d+(?:\.\d+)?)/),brk=rest.match(/(\d+)\s*min/i);
+  let amt=paid?+paid[1]:0;
+  if(!paid&&j&&j.type!=="month"){const n=x=>+x.slice(0,2)+x.slice(3)/60,keep=form;let h=(n(end)-n(start)+24)%24;
+   if(brk){const we=[0,6].includes(new Date(date+"T12:00").getDay()),rate=(we?j.we:j.wd)*(j.ph&&PH.includes(date)?2:1);amt=j.type==="flat"?rate:(h-brk[1]/60)*rate}
+   else{form={job:j.name,date,start,end};calc();amt=+form.amt||0;form=keep}}
+  const note=j?j.name:name,c=Math.round(amt*100);
+  const dup=Object.values(all).some(e=>e.kind==="in"&&e.date===date&&e.start===start&&flat(e.note||"")===flat(note));
+  return {line,dup,entry:{kind:"in",c,g:c,cat:"Pay",note,cpf:j?j.cpf!==false:false,start,end,date}};
+ });
+}
+async function readImages(files){
+ if(!window.Tesseract)await new Promise((ok,no)=>{const x=document.createElement("script");x.src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";x.onload=ok;x.onerror=no;document.head.appendChild(x)});
+ const worker=await Tesseract.createWorker("eng");let text="";
+ for(const file of files){
+  const img=await createImageBitmap(file),cv=document.createElement("canvas");cv.width=img.width;cv.height=img.height;
+  const g=cv.getContext("2d");g.drawImage(img,0,0);
+  const px=g.getImageData(0,0,cv.width,cv.height),a=px.data;let sum=0;for(let i=0;i<a.length;i+=4)sum+=a[i];
+  // Dark mode screenshots read better with the colours flipped.
+  if(sum/(a.length/4)<128){for(let i=0;i<a.length;i+=4)for(let k=0;k<3;k++)a[i+k]=255-a[i+k];g.putImageData(px,0,0)}
+  text+=(await worker.recognize(cv)).data.text+"\n";
+ }
+ await worker.terminate();return text;
+}
 function records(){
  const done={};
  return Object.entries(all).filter(([,e])=>e.kind==="spend"||e.kind==="in").map(([id,e])=>({id,...e})).sort((a,b)=>a.date.localeCompare(b.date)).map(e=>{
-  if(e.kind!=="in"||!e.cpf||!e.g)return e;const k=e.note.toLowerCase()+e.date.slice(0,7),was=done[k]||0;done[k]=was+e.g;return {...e,c:e.g-(cpfOn(done[k])-cpfOn(was))}});
+  const job=e.kind==="in"&&jobNamed(e.note),cpf=job?job.cpf!==false:e.cpf;
+  if(e.kind!=="in"||!cpf||!e.g)return e;const k=e.note.toLowerCase()+e.date.slice(0,7),was=done[k]||0;done[k]=was+e.g;return {...e,c:e.g-(cpfOn(done[k])-cpfOn(was))}});
 }
 const jobs=()=>all.config?.jobs||[];
 const jobNamed=n=>jobs().find(j=>j.name===n);
 // Work out the pay from the saved job, the date and the hours.
 function calc(){
  const j=jobNamed(form.job);if(!j)return;
- const weekend=[0,6].includes(new Date(form.date+"T12:00").getDay()),rate=j.type!=="month"&&weekend?j.we:j.wd;
+ const holiday=j.ph&&PH.includes(form.date)?2:1,weekend=[0,6].includes(new Date(form.date+"T12:00").getDay()),rate=(j.type!=="month"&&weekend?j.we:j.wd)*holiday;
  if(j.type==="month"||j.type==="flat"){form.amt=rate||"";return}
  const n=t=>+t.slice(0,2)+t.slice(3)/60;let h=form.start&&form.end?(n(form.end)-n(form.start)+24)%24:0;
  if(h&&h>=(j.after||0))h-=(j.brk||0)/60;
@@ -77,7 +133,7 @@ function draw(){
   +field("wd",type==="month"?"Amount per month ($)":type==="flat"?"Weekday pay per shift ($)":"Weekday pay per hour ($)","number",j.wd||"")
   +(type==="month"?"":field("we","Weekend pay (blank if same)","number",j.we||""))
   +(type==="hour"?field("brk","Unpaid break in minutes (0 if paid)","number",j.brk||0)+field("after","Break applies from how many hours","number",j.after||0):"")
-  +`<label><input id="jcpf" type="checkbox" style="width:auto" ${j.cpf===false?"":"checked"}> This job has CPF</label><div class="two"><button class="big" data-a="jobsave" style="grid-column:1/-1">Save job</button></div>`+(jf.i>=0&&shiftsOf(j).length?`<label>Saved shifts (tap to remove)</label><div class="chips">${shiftsOf(j).map((x,i)=>`<button data-unshift="${i}">${clock(x.start)}-${clock(x.end)} ✕</button>`).join("")}</div><p></p>`:"")+(jf.i>=0?`<button data-a="jobdel">Delete job</button>`:"");
+  +(type==="month"?"":`<label><input id="jph" type="checkbox" style="width:auto" ${j.ph?"checked":""}> Double pay on public holidays</label>`)+`<label><input id="jcpf" type="checkbox" style="width:auto" ${j.cpf===false?"":"checked"}> This job has CPF</label><div class="two"><button class="big" data-a="jobsave" style="grid-column:1/-1">Save job</button></div>`+(jf.i>=0&&shiftsOf(j).length?`<label>Saved shifts (tap to remove)</label><div class="chips">${shiftsOf(j).map((x,i)=>`<button data-unshift="${i}">${clock(x.start)}-${clock(x.end)} ✕</button>`).join("")}</div><p></p>`:"")+(jf.i>=0?`<button data-a="jobdel">Delete job</button>`:"");
   return;
  }
  if(form&&form.kind==="in"){
@@ -87,6 +143,7 @@ function draw(){
   ${j?`<p><button data-a="jobedit">Edit ${esc(j.name)} details</button></p>`:field("note","From","text",f.note)}
   ${field("date","Date","date",f.date)}
   ${j&&(j.type||"hour")==="hour"?(shiftsOf(j).length?`<label>Saved shifts</label><div class="chips">${shiftsOf(j).map((x,i)=>`<button data-shift="${i}" class="${x.start===f.start&&x.end===f.end?"on":""}">${clock(x.start)}-${clock(x.end)}</button>`).join("")}</div>`:"")+`<div class="two"><div>${field("start","Start","time",f.start||"")}</div><div>${field("end","End","time",f.end||"")}</div></div><label><input id="keep" type="checkbox" style="width:auto"> Save this shift for next time</label>`:""}
+  ${j?.ph&&PH.includes(f.date)?"<p>Public holiday: double pay</p>":""}
   ${field("amt",f.cpf?"Pay before CPF ($)":"Amount ($)","number",f.amt)}
   <div class="two"><button class="big" data-a="save" style="grid-column:1/-1">Save</button></div>${f.id?`<button data-a="del">Delete</button>`:""}`;
   return;
@@ -112,6 +169,16 @@ function draw(){
   $("app").innerHTML=`<button data-a="trips">‹ All trips</button><h2>${esc(t.name)}</h2><p>${t.from} to ${t.to}</p><div class="box">Trip spending<b style="display:block;font-size:1.8rem">${fmt(u)}</b>${left(tripBudget(t),u)}</div><div class="two"><button class="big" data-a="tripspend">＋ Expense</button><button data-a="tripedit">Edit trip</button></div>`
   +TRIP.map(k=>[k,add(l.filter(e=>typeOf(e)===k))]).filter(x=>x[1]).map(([k,v])=>`<div class="row"><span>${k}</span><b>${fmt(v)}</b></div>`).join("")+`<h3>Expenses</h3>`+(l.map(row).join("")||"<p>Nothing yet.</p>");return;
  }
+ if(imp){
+  const found=parseShifts(imp.text),ok=found.filter(x=>x.entry&&!x.dup);
+  $("app").innerHTML=`<button data-a="impback">‹ Back</button><h2>Add shifts</h2>
+  <label for="shots">Choose screenshots</label><input id="shots" type="file" accept="image/*" multiple>${imp.busy?"<p><b>Reading… this can take a minute.</b></p>":""}
+  <label for="text">Text found (fix any mistakes here, or paste your list)</label><textarea id="text" rows="8">${esc(imp.text)}</textarea>
+  <p><button data-a="check">Check the list</button></p>
+  ${found.map(x=>!x.entry?`<p class="out">Couldn’t read: ${esc(x.line)}</p>`:`<div class="row"><span>${esc(x.entry.note)}<small>${x.entry.date} ${x.entry.start}-${x.entry.end}${x.dup?", already added":""}${x.entry.c?"":", no pay found"}</small></span><b>${fmt(x.entry.c)}</b></div>`).join("")}
+  ${ok.length?`<button class="big" data-a="impadd">Add ${ok.length} shifts</button>`:""}`;
+  return;
+ }
  if(history){
   const l=records().sort((a,b)=>b.date.localeCompare(a.date));let h=`<button data-a="home">‹ Back</button><h2>All history</h2>`,m="";
   l.forEach(e=>{const k=e.date.slice(0,7);if(k!==m){m=k;h+=`<h3>${monthName(k,"long")} ${k.slice(0,4)}</h3>`}h+=row(e)});
@@ -122,7 +189,7 @@ function draw(){
  const key=i=>month+"-"+String(i).padStart(2,"0"),on=k=>l.filter(e=>e.date===k&&e.kind==="spend"),own=a=>a.filter(e=>!e.trip);
  // Bills come out of the budget first; what is left is shared over the remaining days.
  const bills=l.filter(e=>e.kind==="spend"&&!e.trip&&e.cat==="Bills").reduce((s,e)=>s+e.c,0),daily=k=>own(on(k)).filter(e=>e.cat!=="Bills").reduce((s,e)=>s+e.c,0);
- const first=every.map(e=>e.date).sort()[0]||now;
+ const first=every.filter(e=>!e.trip).map(e=>e.date).sort()[0]||now;
  let used=0,cells="<span></span>".repeat(new Date(y,m-1,1).getDay()),limitToday=null;
  for(let i=1;i<=days;i++){const k=key(i),d=daily(k),total=sum(on(k),"spend"),limit=Math.max(0,(budget-bills-used)/(days-i+1));
   if(k===now)limitToday=limit-d;
@@ -134,12 +201,14 @@ function draw(){
  <div class="two"><div class="box">Spent<b>${fmt(spent)}</b></div><div class="box">Money in<b class="in">${fmt(sum(l,"in"))}</b></div></div>
  <div class="two"><button class="big" data-a="spend">＋ Expense</button><button class="big" data-a="in">＋ Money in</button></div>
  <p><button data-a="trips">✈️ Trips</button></p>
+ <p><button data-a="imp">📷 Add shifts from a screenshot</button></p>
  <div class="box"><label for="budget" style="margin:0">Budget for this month ($)</label><input id="budget" type="number" inputmode="decimal" value="${budget?budget/100:""}" placeholder="e.g. 800">
  ${budget?`<p>${sum(own(l),"spend")>budget?`<span class="out">${fmt(sum(own(l),"spend")-budget)} over budget</span>`:`${fmt(budget-sum(own(l),"spend"))} left`}${limitToday===null?"":limitToday<0?`<br><span class="out">${fmt(-limitToday)} over today’s limit</span>`:`<br>You can still spend <b style="display:inline;font-size:1rem">${fmt(Math.floor(limitToday))}</b> today`}</p>`:"<p>Set one to see green and red days.</p>"}</div>
  <div class="cal box">${["S","M","T","W","T","F","S"].map(x=>`<span>${x}</span>`).join("")}${cells}</div>
  ${day.startsWith(month)?`<h3>${day}</h3>`+(picked.map(row).join("")||"<p>Nothing on this day.</p>"):""}
  <h3>Last 6 months</h3><div class="box"><div class="graph">${six.map(x=>`<button data-month="${x.k}" aria-label="${x.k}: spent ${fmt(x.o)}, money in ${fmt(x.n)}"><em><i class="o" style="height:${x.o/max*110}px"></i><i style="height:${x.n/max*110}px"></i></em>${monthName(x.k,"short")}</button>`).join("")}</div><small><span class="out">■ Spent</span> <span class="in">■ Money in</span></small></div>
- <p><button data-a="history">See all history</button></p>`;
+ <p><button data-a="history">See all history</button></p>
+ ${pending?`<div class="box"><p>Replace your current records and trips with this file? Saved jobs and budgets stay.</p><div class="two"><button class="big" data-a="importyes">Replace</button><button data-a="importno">Cancel</button></div></div>`:`<label for="file">Import a data file</label><input id="file" type="file" accept=".json,application/json">`}`;
 }
 const monthName=(k,f)=>new Date(k+"-02").toLocaleDateString("en-SG",{month:f});
 const row=e=>`<button class="row" data-id="${e.id}"><span>${esc(title(e))}<small>${e.date} ${e.kind==="spend"?esc(e.note):""}</small></span><b class="${e.kind==="in"?"in":""}">${e.kind==="in"?"+":"−"}${fmt(e.c)}</b></button>`;
@@ -162,12 +231,19 @@ document.addEventListener("click",ev=>{
  else if(d.a==="jobsave"){const old=jobs()[jf.i],name=$("jn").value.trim(),type=jf.type||old?.type||"hour",wd=+$("wd").value||0;
   if(!name||!wd){toast("Enter the job name and pay");return}
   if(jobs().some((j,i)=>i!==jf.i&&j.name===name)){toast("You already have that job");return}
-  const n={...old,name,type,wd,we:+$("we")?.value||wd,brk:+$("brk")?.value||0,after:+$("after")?.value||0,cpf:$("jcpf").checked},list=jobs().slice();
+  const n={...old,name,type,wd,we:+$("we")?.value||wd,brk:+$("brk")?.value||0,after:+$("after")?.value||0,cpf:$("jcpf").checked,ph:!!$("jph")?.checked},list=jobs().slice();
   if(jf.i>=0)list[jf.i]=n;else list.push(n);all.config={...all.config,jobs:list};jf=null;pick(name);form.cpf=n.cpf;store("Job saved")}
  else if(d.a==="jobdel"){if(b.textContent==="Delete job"){b.textContent="Tap again to delete";return}
   all.config={...all.config,jobs:jobs().filter((_,i)=>i!==jf.i)};jf=null;form.job="";store("Job deleted")}
  else if(d.cat){hold();form.cat=d.cat}
  else if(d.a==="back")form=null;
+ else if(d.a==="imp")imp={text:""};
+ else if(d.a==="impback")imp=null;
+ else if(d.a==="check")imp.text=$("text").value;
+ else if(d.a==="impadd"){const add=parseShifts(imp.text).filter(x=>x.entry&&!x.dup);if($("text").value!==imp.text){imp.text=$("text").value;toast("List updated. Check it, then add.")}
+  else{add.forEach((x,i)=>all["e"+Date.now()+"-"+i]=x.entry);month=add[0].entry.date.slice(0,7);day=add[0].entry.date;imp=null;store(add.length+" shifts added")}}
+ else if(d.a==="importyes"){importData(pending);pending=null;month=today().slice(0,7);day=today()}
+ else if(d.a==="importno")pending=null;
  else if(d.a==="history")history=true;
  else if(d.a==="home"){history=false;tv=null}
  else if(d.a==="trips"){tv="";tf=false}
@@ -199,6 +275,9 @@ document.addEventListener("click",ev=>{
 document.addEventListener("change",ev=>{const t=ev.target;
  if(t.id==="month"&&t.value){month=t.value;day=month===today().slice(0,7)?today():"";draw()}
  if(form?.kind==="in"&&!jf&&["date","start","end"].includes(t.id)){hold();calc();$("amt").value=form.amt;return}
+ if(t.id==="shots"&&t.files.length){const files=[...t.files],mine=imp;mine.busy=true;draw();
+  readImages(files).then(x=>{mine.text=x}).catch(()=>toast("Couldn’t read that. Paste the text instead.")).finally(()=>{mine.busy=false;if(imp===mine)draw()});return}
+ if(t.id==="file"){t.files[0]?.text().then(x=>{const data=JSON.parse(x);if(!Object.values(data).some(e=>e?.kind==="spend"||e?.kind==="in"))throw 0;pending=data;const y=scrollY;draw();scrollTo(0,y)}).catch(()=>toast("That isn’t a data file"));return}
  if(t.id==="budget"){all["budget:"+month]={kind:"budget",c:Math.max(0,Math.round(t.value*100)||0)};store("Budget saved");draw()}});
 draw();
 </script></body></html>
