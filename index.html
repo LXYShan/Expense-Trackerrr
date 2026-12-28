@@ -24,6 +24,7 @@ label{display:block;margin-top:12px;color:#77719b;font-size:.9rem}
 .graph{display:flex;align-items:flex-end;gap:4px}.graph button{flex:1;min-width:0;border:0;padding:4px 0;font-size:.8rem}.graph em{display:flex;justify-content:center;align-items:flex-end;gap:3px;height:112px}.graph i{width:10px;border-radius:5px;background:#7bbf80}.graph i.o{background:#e8849f}
 .job{display:flex;justify-content:space-between;gap:10px;margin-top:8px}.job b{display:inline;font-size:1rem}.job small{color:#77719b}.job.cpf{margin-top:0;font-size:.85rem;color:#77719b}
 .cal .head{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;text-align:left}.cal .head button{width:44px;height:40px;margin-left:6px;font-size:1.3rem;padding:0}
+.cats>b{font-size:1rem}.bar{height:8px;border-radius:99px;background:#f3f1fb;margin-top:4px}.bar i{display:block;height:100%;border-radius:99px;background:#6c5fc7}
 </style></head><body>
 <main id="app"></main><div id="toast" role="status"></div>
 <script>
@@ -134,6 +135,12 @@ function byJob(list){
  const g={};list.filter(e=>e.kind==="in").forEach(e=>{const n=title(e),k=n.toLowerCase(),x=g[k]||={n,gross:0,net:0,count:0};x.gross+=e.g||e.c;x.net+=e.c;x.count++});
  const all=Object.values(g).sort((a,b)=>b.gross-a.gross);if(!all.length)return "";
  return `<div class="box"><b style="font-size:1rem">Money in by job</b>`+all.map(x=>`<div class="job"><span>${esc(x.n)} <small>(${x.count})</small></span><b>${fmt(x.gross)}</b></div>${x.net<x.gross?`<div class="job cpf"><span>After CPF (−${fmt(x.gross-x.net)})</span><b class="in">${fmt(x.net)}</b></div>`:""}`).join("")+`</div>`;
+}
+// Spending for one month, added up by category, biggest first.
+function byCat(list){
+ const g={};let total=0;list.filter(e=>e.kind==="spend").forEach(e=>{const k=e.cat||"Other",x=g[k]||={c:0,count:0};x.c+=e.c;x.count++;total+=e.c});
+ const rows=Object.entries(g).sort((a,b)=>b[1].c-a[1].c);
+ return `<div class="box cats"><b>Where it went</b>`+(rows.length?rows.map(([k,x])=>`<div class="job"><span>${esc(k)} <small>(${x.count})</small></span><span><small>${total?Math.round(x.c/total*100):0}%</small> <b>${fmt(x.c)}</b></span></div><div class="bar"><i style="width:${total?x.c/total*100:0}%"></i></div>`).join(""):"<p>No spending this month.</p>")+`</div>`;
 }
 function records(){
  const done={};
@@ -246,6 +253,8 @@ function draw(){
  $("app").innerHTML=`<div class="box"><label for="quick" style="margin:0">Quick expense for today: type the amount, tap the type</label><input id="quick" type="number" inputmode="decimal" step="0.01" placeholder="0.00"><div class="chips">${CATS.map(c=>`<button data-quick="${c}">${c}</button>`).join("")}</div></div>
  <h2>${monthName(month,"long")} ${y}</h2>
  <div class="two"><div class="box">Spent<b>${fmt(spent)}</b></div><div class="box">Money in<b class="in">${fmt(sum(l,"in"))}</b></div></div>
+ ${byCat(l)}
+ <p></p>
  ${byJob(l)}
  <div class="two"><button class="big" data-a="spend">＋ Expense</button><button class="big" data-a="in">＋ Money in</button></div>
  <p><button data-a="trips">✈️ Trips</button></p>
